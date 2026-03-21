@@ -1,11 +1,11 @@
 import { Link, useLoaderData } from '@remix-run/react';
-import { Briefcase, Bell, ArrowRight, Building2, IndianRupee, MapPin, FileText, TrendingUp, Sparkles, Calendar, UserCircle2 } from 'lucide-react';
-import { Card, Badge, Avatar, EmptyState } from '@careernest/ui';
+import { Briefcase, Bell, ArrowRight, Building2, IndianRupee, MapPin, FileText, Calendar } from 'lucide-react';
+import { Badge, EmptyState } from '@careernest/ui';
 import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
 import { json } from '@remix-run/node';
 import { requireUserSession } from '~/auth.server';
 import { api } from '@careernest/lib';
-import { StudentMetricCard, StudentMetricGrid, StudentPageHero } from '~/components/StudentPageHero';
+import { MetricCard, MetricGrid } from '~/components/StudentPageHero';
 
 export const meta: MetaFunction = () => [{ title: 'Dashboard – Student – CareerNest' }];
 
@@ -86,13 +86,6 @@ function getDaysLeft(deadline: string): number {
     return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
 }
 
-function getGreeting(): string {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
-}
-
 export default function StudentDashIndex() {
     const { user, drives, announcements, profile, applicationCount } = useLoaderData<typeof loader>() as {
         user: { name: string; role: string };
@@ -105,148 +98,80 @@ export default function StudentDashIndex() {
     const upcomingDeadlines = drives.filter(d => getDaysLeft(d.deadline) > 0 && getDaysLeft(d.deadline) <= 7).length;
 
     return (
-        <div className="space-y-6 sm:space-y-8 animate-fade-in">
-            <StudentPageHero
-                tone="emerald"
-                badge="Daily student cockpit"
-                title={`${getGreeting()}, ${profile?.name || user.name}`}
-                description={
-                    profile
-                        ? `${profile.department}${profile.currentYear ? ` · ${profile.currentYear}` : ''}. Stay ready for the next drive, shortlist, or campus update.`
-                        : 'Your placement journey at a glance, with the next best actions surfaced up front.'
-                }
-                actions={
-                    <>
-                        <Link
-                            to="/drives"
-                            className="inline-flex items-center justify-center rounded-2xl bg-white px-5 py-3 text-sm font-semibold text-surface-950 transition hover:bg-emerald-50"
-                        >
-                            Browse drives
-                            <ArrowRight size={16} className="ml-2" />
-                        </Link>
-                        <Link
-                            to="/profile"
-                            className="inline-flex items-center justify-center rounded-2xl border border-white/20 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/20"
-                        >
-                            Build profile
-                            <UserCircle2 size={16} className="ml-2" />
-                        </Link>
-                    </>
-                }
-                aside={
-                    <div className="space-y-4">
-                        <div>
-                            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">
-                                Quick read
-                            </p>
-                            <p className="mt-2 text-2xl font-bold text-white">
-                                {upcomingDeadlines > 0 ? `${upcomingDeadlines} deadlines` : 'No urgent deadlines'}
-                            </p>
-                            <p className="mt-2 text-sm leading-6 text-white/75">
-                                {upcomingDeadlines > 0
-                                    ? 'You have active applications closing this week. Push the high-fit ones first.'
-                                    : 'This is a good moment to strengthen your profile and review fresh opportunities.'}
-                            </p>
-                        </div>
-
-                        {profile ? (
-                            <div className="rounded-[1.5rem] border border-white/10 bg-white/10 p-4">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-sm font-medium text-white/75">
-                                        Profile strength
-                                    </span>
-                                    <span className="text-lg font-bold text-white">
-                                        {profile.completionScore}%
-                                    </span>
-                                </div>
-                                <div className="mt-3 h-2.5 rounded-full bg-white/10">
-                                    <div
-                                        className="h-2.5 rounded-full bg-gradient-to-r from-emerald-400 to-sky-400"
-                                        style={{ width: `${profile.completionScore}%` }}
-                                    />
-                                </div>
-                            </div>
-                        ) : null}
-                    </div>
-                }
-            >
-                {profile && profile.completionScore < 80 ? (
-                    <div className="flex items-start gap-3 rounded-[1.6rem] border border-white/10 bg-white/10 px-4 py-4 backdrop-blur-md">
-                        <Sparkles size={18} className="mt-0.5 shrink-0 text-amber-300" />
-                        <p className="text-sm leading-6 text-white/80">
-                            Your profile is {profile.completionScore}% complete. Add projects, skills, and a sharper headline to stand out faster in drives and campus discovery.
-                        </p>
-                    </div>
-                ) : null}
-            </StudentPageHero>
-
-            <StudentMetricGrid>
-                <StudentMetricCard
+        <div className="space-y-6 animate-fade-in">
+            {/* Metrics */}
+            <MetricGrid>
+                <MetricCard
                     label="Active Drives"
                     value={drives.length}
-                    hint="Fresh opportunities currently visible to you."
-                    icon={<Briefcase size={20} />}
-                    tone="sky"
+                    icon={<Briefcase size={18} />}
                 />
-                <StudentMetricCard
+                <MetricCard
                     label="Applications"
                     value={applicationCount}
-                    hint="Everything you have submitted so far."
-                    icon={<FileText size={20} />}
-                    tone="emerald"
+                    icon={<FileText size={18} />}
                 />
-                <StudentMetricCard
+                <MetricCard
                     label="Announcements"
                     value={announcements.length}
-                    hint="Latest updates from your placement cell."
-                    icon={<Bell size={20} />}
-                    tone="amber"
+                    icon={<Bell size={18} />}
                 />
-                <StudentMetricCard
+                <MetricCard
                     label="Due This Week"
                     value={upcomingDeadlines}
-                    hint="Prioritize these before you lose the window."
-                    icon={<Calendar size={20} />}
-                    tone={upcomingDeadlines > 0 ? 'amber' : 'ink'}
+                    icon={<Calendar size={18} />}
                 />
-            </StudentMetricGrid>
+            </MetricGrid>
 
-            {/* Main Content */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+            {/* Profile completion banner - only if incomplete */}
+            {profile && profile.completionScore < 80 && (
+                <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+                    <div className="flex items-center gap-3">
+                        <div className="text-sm text-amber-800">
+                            Profile is <strong>{profile.completionScore}%</strong> complete. Add skills and projects to improve visibility.
+                        </div>
+                    </div>
+                    <Link
+                        to="/profile"
+                        className="shrink-0 text-sm font-medium text-amber-700 hover:text-amber-900"
+                    >
+                        Complete profile →
+                    </Link>
+                </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Recent Drives */}
-                <Card className="student-surface-card lg:col-span-2">
-                    <div className="flex items-center justify-between mb-5">
-                        <h3 className="font-semibold text-surface-900">Recent Drives</h3>
-                        <Link to="/drives" className="text-sm text-primary-600 hover:text-primary-700 font-medium flex items-center gap-1">
+                <div className="lg:col-span-2 rounded-lg border border-surface-200 bg-white">
+                    <div className="flex items-center justify-between border-b border-surface-200 px-5 py-3">
+                        <h2 className="text-sm font-semibold text-surface-900">Recent Drives</h2>
+                        <Link to="/drives" className="text-sm font-medium text-primary-600 hover:text-primary-700 flex items-center gap-1">
                             View all <ArrowRight size={14} />
                         </Link>
                     </div>
                     {drives.length > 0 ? (
-                        <div className="space-y-3">
+                        <div className="divide-y divide-surface-100">
                             {drives.map((drive) => {
                                 const daysLeft = getDaysLeft(drive.deadline);
                                 return (
                                     <Link key={drive.id} to="/drives" className="block">
-                                        <div className="flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-xl bg-surface-50 hover:bg-surface-100/80 transition-all duration-200 group cursor-pointer">
-                                            <Avatar name={drive.company || drive.title} size="md" />
-                                        <div className="flex-1 min-w-0">
-                                            <p className="font-medium text-surface-900 truncate group-hover:text-primary-700 transition-colors">{drive.title}</p>
-                                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-surface-500 mt-1">
-                                                {drive.company && (
-                                                        <span className="flex items-center gap-1"><Building2 size={12} /> {drive.company}</span>
-                                                    )}
+                                        <div className="flex items-center gap-4 px-5 py-3.5 hover:bg-surface-50 transition-colors">
+                                            <div className="flex-1 min-w-0">
+                                                <p className="text-sm font-medium text-surface-900 truncate">{drive.title}</p>
+                                                <div className="flex items-center gap-3 text-xs text-surface-500 mt-1">
+                                                    <span className="flex items-center gap-1"><Building2 size={12} /> {drive.company}</span>
                                                     <span className="flex items-center gap-1"><IndianRupee size={12} /> {formatSalary(drive.salary)}</span>
                                                     {drive.location && (
                                                         <span className="hidden sm:flex items-center gap-1"><MapPin size={12} /> {drive.location}</span>
                                                     )}
                                                 </div>
                                             </div>
-                                            <div className="text-right flex-shrink-0 hidden sm:block">
-                                                <Badge variant="bg-primary-50 text-primary-700">{drive.jobType || 'Full-time'}</Badge>
-                                                {daysLeft > 0 && (
-                                                    <p className={`text-xs mt-1 font-medium ${daysLeft <= 3 ? 'text-rose-500' : daysLeft <= 7 ? 'text-amber-600' : 'text-surface-400'}`}>
+                                            <div className="shrink-0 flex items-center gap-2">
+                                                <Badge variant="bg-surface-100 text-surface-600">{drive.jobType || 'Full-time'}</Badge>
+                                                {daysLeft > 0 && daysLeft <= 7 && (
+                                                    <span className={`text-xs font-medium ${daysLeft <= 3 ? 'text-red-500' : 'text-amber-600'}`}>
                                                         {daysLeft}d left
-                                                    </p>
+                                                    </span>
                                                 )}
                                             </div>
                                         </div>
@@ -256,68 +181,59 @@ export default function StudentDashIndex() {
                         </div>
                     ) : (
                         <EmptyState
-                            icon={<Briefcase size={24} />}
+                            icon={<Briefcase size={20} />}
                             title="No drives yet"
-                            description="Check back later for new placement opportunities."
+                            description="Check back later for new opportunities."
                         />
                     )}
-                </Card>
+                </div>
 
                 {/* Right Column */}
-                <div className="space-y-4 sm:space-y-6">
-                    {/* Profile Completion */}
+                <div className="space-y-6">
+                    {/* Profile Strength */}
                     {profile && (
-                        <Card className="student-surface-card !p-5">
-                            <div className="flex items-center justify-between mb-3">
-                                <h3 className="font-semibold text-surface-900 text-sm">Profile Strength</h3>
-                                <span className="text-sm font-bold text-primary-600">{profile.completionScore}%</span>
+                        <div className="rounded-lg border border-surface-200 bg-white p-4">
+                            <div className="flex items-center justify-between mb-2">
+                                <span className="text-sm font-medium text-surface-700">Profile</span>
+                                <span className="text-sm font-semibold text-surface-900">{profile.completionScore}%</span>
                             </div>
-                            <div className="h-2.5 rounded-full bg-surface-100 overflow-hidden">
+                            <div className="h-1.5 rounded-full bg-surface-100">
                                 <div
-                                    className={`h-full rounded-full transition-all duration-500 ${
-                                        profile.completionScore >= 80 ? 'bg-gradient-to-r from-emerald-500 to-teal-500' :
-                                        profile.completionScore >= 50 ? 'bg-gradient-to-r from-amber-400 to-amber-500' :
-                                        'bg-gradient-to-r from-rose-400 to-rose-500'
+                                    className={`h-full rounded-full transition-all ${
+                                        profile.completionScore >= 80 ? 'bg-green-500' :
+                                        profile.completionScore >= 50 ? 'bg-amber-500' : 'bg-red-500'
                                     }`}
                                     style={{ width: `${profile.completionScore}%` }}
                                 />
                             </div>
-                            <Link to="/profile" className="mt-3 text-xs text-primary-600 hover:text-primary-700 font-medium flex items-center gap-1">
-                                <TrendingUp size={12} /> {profile.completionScore >= 80 ? 'View profile' : 'Improve profile'}
-                            </Link>
-                        </Card>
+                        </div>
                     )}
 
                     {/* Announcements */}
-                    <Card className="student-surface-card">
-                        <div className="flex items-center justify-between mb-4">
-                            <h3 className="font-semibold text-surface-900">Announcements</h3>
-                            <Link to="/announcements" className="text-xs text-primary-600 hover:text-primary-700 font-medium">
+                    <div className="rounded-lg border border-surface-200 bg-white">
+                        <div className="flex items-center justify-between border-b border-surface-200 px-4 py-3">
+                            <h2 className="text-sm font-semibold text-surface-900">Announcements</h2>
+                            <Link to="/announcements" className="text-xs font-medium text-primary-600 hover:text-primary-700">
                                 See all →
                             </Link>
                         </div>
                         {announcements.length > 0 ? (
-                            <div className="space-y-2.5">
+                            <div className="divide-y divide-surface-100">
                                 {announcements.map((ann) => (
                                     <Link key={ann.id} to="/announcements" className="block">
-                                        <div className="flex items-start gap-3 p-2.5 rounded-xl hover:bg-surface-50 transition-colors cursor-pointer group">
-                                            <div className="p-1.5 rounded-lg flex-shrink-0 mt-0.5 bg-surface-100 text-surface-400 group-hover:bg-primary-50 group-hover:text-primary-500 transition-colors">
-                                                <Bell size={12} />
-                                            </div>
-                                            <div className="min-w-0">
-                                                <p className="text-sm text-surface-700 font-medium leading-snug truncate">{ann.title}</p>
-                                                <p className="text-xs text-surface-400 mt-0.5">
-                                                    {ann.createdAt ? new Date(ann.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}
-                                                </p>
-                                            </div>
+                                        <div className="px-4 py-3 hover:bg-surface-50 transition-colors">
+                                            <p className="text-sm text-surface-700 truncate">{ann.title}</p>
+                                            <p className="text-xs text-surface-400 mt-0.5">
+                                                {ann.createdAt ? new Date(ann.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}
+                                            </p>
                                         </div>
                                     </Link>
                                 ))}
                             </div>
                         ) : (
-                            <p className="text-sm text-surface-400 text-center py-6">No announcements yet.</p>
+                            <p className="text-sm text-surface-400 text-center py-8">No announcements yet.</p>
                         )}
-                    </Card>
+                    </div>
                 </div>
             </div>
         </div>

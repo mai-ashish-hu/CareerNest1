@@ -76,7 +76,6 @@ export interface UpdateStudentProfileInput {
     headline?: string;
     about?: string;
     city?: string;
-    currentYear?: string;
     cgpa?: string;
     profilePicture?: string;
     skills?: string[];

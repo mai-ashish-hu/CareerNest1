@@ -23,12 +23,11 @@ export interface CreateUserInput {
 
 export interface Student {
     $id: string;                     // custom ID = student PRN / registration number
-    password?: string;               // stored as plaintext in Appwrite DB
     name: string;
     email: string;
     department: string | { $id: string; departmentName?: string; [key: string]: unknown }; // relationship (many-to-one)
     enrollmentYear: number;
-    phoneNumber: number;
+    phoneNumber: string;
     address: string;
     colleges: string | { $id: string; name?: string; [key: string]: unknown }; // relationship (many-to-one)
     $createdAt: string;
@@ -36,13 +35,13 @@ export interface Student {
 }
 
 export interface CreateStudentInput {
-    studentId: string;               // used as $id (document ID)
-    password: string;                // stored as plaintext in Appwrite DB
+    studentId: string;               // used as $id (document ID) and Appwrite Auth userId
+    password: string;                // used to create Appwrite Auth user (NOT stored in DB)
     name: string;
     email: string;
     department: string;              // department document ID
     enrollmentYear: number;
-    phoneNumber: number;
+    phoneNumber: string;
     address: string;
 }
 
@@ -53,6 +52,6 @@ export interface BulkCreateStudentInput {
 export interface UpdateStudentInput {
     department?: string;
     enrollmentYear?: number;
-    phoneNumber?: number;
+    phoneNumber?: string;
     address?: string;
 }

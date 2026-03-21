@@ -153,7 +153,7 @@ export default function AdminCompanies() {
                                 <div className="p-5">
                                     <div className="flex items-start justify-between mb-3">
                                         <div className="flex items-center gap-3">
-                                            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center text-white font-bold text-lg">
+                                            <div className="w-11 h-11 rounded-lg bg-primary-600 flex items-center justify-center text-white font-bold text-lg">
                                                 {(company.name as string)?.charAt(0).toUpperCase()}
                                             </div>
                                             <div>
@@ -173,7 +173,7 @@ export default function AdminCompanies() {
                                                 <MoreVertical size={16} />
                                             </button>
                                             {activeMenu === (company.$id as string) && (
-                                                <div className="absolute right-0 top-full mt-1 w-40 bg-white rounded-xl shadow-lg border border-surface-200 py-2 z-50">
+                                                <div className="absolute right-0 top-full mt-1 w-40 bg-white rounded-xl shadow-sm border border-surface-200 py-2 z-50">
                                                     {company.status !== 'active' && (
                                                         <Form method="post">
                                                             <input type="hidden" name="companyId" value={company.$id as string} />

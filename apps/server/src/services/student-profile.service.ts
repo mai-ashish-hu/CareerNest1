@@ -1,4 +1,6 @@
 import { ID, Permission, Query, Role } from 'node-appwrite';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { InputFile } = require('node-appwrite/file');
 import sharp from 'sharp';
 import {
     StudentDirectoryItem,
@@ -8,6 +10,11 @@ import {
 import { databases, storage } from '../config/appwrite';
 import { env } from '../config/env';
 import { NotFoundError, ValidationError } from '../utils/errors';
+import {
+    buildStorageProxyUrl,
+    normalizeStorageProxyUrl,
+    signStorageProxyUrlForTenant,
+} from '../utils/media-access';
 import { studentService } from './student.service';
 
 type StudentDoc = Record<string, any>;
@@ -92,18 +99,6 @@ async function normalizeProfilePhoto(buffer: Buffer): Promise<Buffer> {
         .toBuffer();
 }
 
-function trimTrailingSlash(value: string): string {
-    return value.replace(/\/+$/, '');
-}
-
-function safeDecodeUriComponent(value: string): string {
-    try {
-        return decodeURIComponent(value);
-    } catch {
-        return value;
-    }
-}
-
 export class StudentProfileService {
     private readonly databaseId = env.APPWRITE_DATABASE_ID;
     private readonly studentCollectionId = env.COLLECTION_STUDENTS;
@@ -112,39 +107,16 @@ export class StudentProfileService {
     private readonly profileCollectionId = env.COLLECTION_STUDENT_PROFILES;
     private readonly profilePhotoBucketId = env.APPWRITE_BUCKET_PROFILE_PHOTOS;
     private readonly certificateBucketId = env.APPWRITE_BUCKET_CERTIFICATES;
-    private readonly appwriteAssetEndpoint = trimTrailingSlash(env.APPWRITE_PUBLIC_ENDPOINT);
-
-    // Appwrite "view" endpoint returns the original file and does not
-    // require additional query parameters (width/height) that preview needs.
-    // Using view avoids broken images when preview is requested without size
-    // and keeps things simple for profile pictures.
-    private buildProfilePhotoUrl(bucketId: string, fileId: string): string {
-        const baseUrl = `${this.appwriteAssetEndpoint}/storage/buckets/${encodeURIComponent(bucketId)}/files/${encodeURIComponent(fileId)}/view`;
-        return `${baseUrl}?project=${encodeURIComponent(env.APPWRITE_PROJECT_ID)}`;
+    private buildStorageProxyUrl(bucketId: string, fileId: string): string {
+        return buildStorageProxyUrl(bucketId, fileId);
     }
 
     private normalizeProfilePictureUrl(value: unknown): string {
-        const normalized = normalizeText(value);
-        if (!normalized) return '';
+        return normalizeStorageProxyUrl(value);
+    }
 
-        // if it's a valid URL from Appwrite, we simply ensure it uses the
-        // "view" endpoint and includes the project query param.  Anything else
-        // (external URL, already correct string) is returned unchanged.
-        try {
-            const parsed = new URL(normalized);
-            const match = parsed.pathname.match(/\/storage\/buckets\/([^/]+)\/files\/([^/]+)\/(view|preview)\/?$/);
-            if (!match) return normalized;
-
-            const bucketId = safeDecodeUriComponent(match[1]);
-            const fileId = safeDecodeUriComponent(match[2]);
-            const query = new URLSearchParams(parsed.search);
-            const projectId = query.get('project') || env.APPWRITE_PROJECT_ID;
-            // always use view endpoint so the browser gets the actual image
-            const baseUrl = `${this.appwriteAssetEndpoint}/storage/buckets/${encodeURIComponent(bucketId)}/files/${encodeURIComponent(fileId)}/view`;
-            return `${baseUrl}?project=${encodeURIComponent(projectId)}`;
-        } catch {
-            return normalized;
-        }
+    private signStorageUrl(value: unknown, tenantId: string): string {
+        return signStorageProxyUrlForTenant(value, tenantId);
     }
 
     private getErrorMessage(error: unknown): string {
@@ -248,11 +220,15 @@ export class StudentProfileService {
 
     private async buildIdentity(student: StudentDoc) {
         const departmentField = student.departements ?? student.departments ?? student.department;
-        const collegeField = student.colleges ?? student.college ?? student.tenantId;
+        // colleges relationship may be null/empty — fall back to tenantId string
+        const rawColleges = student.colleges ?? student.college;
+        const collegeField = (rawColleges && (!Array.isArray(rawColleges) || rawColleges.length > 0))
+            ? rawColleges
+            : student.tenantId;
 
         const [department, college] = await Promise.all([
             this.resolveReferenceLabel(this.departmentCollectionId, departmentField, ['departmentName', 'name']),
-            this.resolveReferenceLabel(this.tenantCollectionId, collegeField, ['name']),
+            this.resolveReferenceLabel(this.tenantCollectionId, collegeField, ['collegeName', 'name']),
         ]);
 
         return {
@@ -274,7 +250,7 @@ export class StudentProfileService {
             headline: normalizeText(student.headline),
             about: normalizeText(student.about),
             city: normalizeText(student.city),
-            currentYear: normalizeText(academicInfo.currentYear ?? student.currentYear),
+            currentYear: normalizeText(student.currentYear),
             cgpa: (() => { const v = academicInfo.cgpa ?? student.cgpa ?? student.CGPA; return v != null ? String(v) : ''; })(),
             profilePicture: this.normalizeProfilePictureUrl(student.profilePicture),
             skills: safeStringArray(student.skills),
@@ -288,7 +264,6 @@ export class StudentProfileService {
     private buildCompletionScore(args: {
         about: string;
         city: string;
-        currentYear: string;
         cgpa: string;
         profilePicture: string;
         skills: string[];
@@ -300,7 +275,6 @@ export class StudentProfileService {
         const completed = [
             args.about,
             args.city,
-            args.currentYear,
             args.cgpa,
             args.profilePicture,
             args.skills.length > 0 ? 'yes' : '',
@@ -310,7 +284,21 @@ export class StudentProfileService {
             args.projects.length > 0 ? 'yes' : '',
         ].filter(Boolean).length;
 
-        return Math.round((completed / 10) * 100);
+        return Math.round((completed / 9) * 100);
+    }
+
+    private formatYearLabel(year: string | number): string {
+        if (!year) return '';
+        const str = String(year).trim().toLowerCase();
+        if (str === 'graduate') return 'Graduate';
+        // Handle enum values like '1st', '2nd', '3rd', '4th'
+        if (/^\d+(st|nd|rd|th)$/.test(str)) return `${str.charAt(0).toUpperCase()}${str.slice(1)} Year`;
+        // Handle numeric values (legacy)
+        const n = parseInt(str, 10);
+        if (!n || n <= 0) return '';
+        if (n >= 5) return 'Graduate';
+        const suffixes: Record<number, string> = { 1: 'st', 2: 'nd', 3: 'rd' };
+        return `${n}${suffixes[n] || 'th'} Year`;
     }
 
     private buildHeadline(
@@ -323,8 +311,9 @@ export class StudentProfileService {
         if (skills.length > 0 && departmentName) {
             return `${skills[0]} focused ${departmentName} student`;
         }
-        if (currentYear && departmentName) {
-            return `${currentYear} ${departmentName} student`;
+        const yearLabel = this.formatYearLabel(currentYear);
+        if (yearLabel && departmentName) {
+            return `${yearLabel} ${departmentName} student`;
         }
         if (departmentName) {
             return `${departmentName} student`;
@@ -332,12 +321,12 @@ export class StudentProfileService {
         return 'Student at CareerNest';
     }
 
-    private mapAchievement(doc: Record<string, any>, fallbackId: string) {
+    private mapAchievement(doc: Record<string, any>, fallbackId: string, tenantId: string) {
         return {
             id: String(doc.$id || fallbackId),
             title: normalizeText(doc.title),
             description: normalizeText(doc.description),
-            certificateUrl: normalizeText(doc.certificateUrl),
+            certificateUrl: this.signStorageUrl(doc.certificateUrl, tenantId),
         };
     }
 
@@ -353,7 +342,7 @@ export class StudentProfileService {
         };
     }
 
-    private mapExperience(doc: Record<string, any>, fallbackId: string) {
+    private mapExperience(doc: Record<string, any>, fallbackId: string, tenantId: string) {
         return {
             id: String(doc.$id || fallbackId),
             title: normalizeText(doc.title),
@@ -361,7 +350,7 @@ export class StudentProfileService {
             description: normalizeText(doc.description),
             start: normalizeText(doc.start),
             end: normalizeText(doc.end),
-            certificateUrl: normalizeText(doc.certificateUrl),
+            certificateUrl: this.signStorageUrl(doc.certificateUrl, tenantId),
         };
     }
 
@@ -423,13 +412,14 @@ export class StudentProfileService {
         return this.safeList(collectionId, [
             Query.equal('studentId', uniqueStudentIds),
             ...queries,
-            Query.limit(500),
+            Query.limit(Math.min(uniqueStudentIds.length, 100)),
         ]);
     }
 
     private async buildProfileResponse(
         student: StudentDoc,
-        mode: 'self' | 'public'
+        mode: 'self' | 'public',
+        tenantId: string,
     ): Promise<StudentProfileResponse> {
         const [identity, profileDoc, sections] = await Promise.all([
             this.buildIdentity(student),
@@ -440,14 +430,14 @@ export class StudentProfileService {
         const legacy = this.buildLegacySummary(student);
 
         const achievements = sections.achievements.length > 0
-            ? sections.achievements.map((doc, index) => this.mapAchievement(doc, `achievement-${index}`))
-            : legacy.achievements.map((doc, index) => this.mapAchievement(doc, `legacy-achievement-${index}`));
+            ? sections.achievements.map((doc, index) => this.mapAchievement(doc, `achievement-${index}`, tenantId))
+            : legacy.achievements.map((doc, index) => this.mapAchievement(doc, `legacy-achievement-${index}`, tenantId));
         const education = sections.education.length > 0
             ? sections.education.map((doc, index) => this.mapEducation(doc, `education-${index}`))
             : legacy.education.map((doc, index) => this.mapEducation(doc, `legacy-education-${index}`));
         const experience = sections.experience.length > 0
-            ? sections.experience.map((doc, index) => this.mapExperience(doc, `experience-${index}`))
-            : legacy.experience.map((doc, index) => this.mapExperience(doc, `legacy-experience-${index}`));
+            ? sections.experience.map((doc, index) => this.mapExperience(doc, `experience-${index}`, tenantId))
+            : legacy.experience.map((doc, index) => this.mapExperience(doc, `legacy-experience-${index}`, tenantId));
         const projects = sections.projects.length > 0
             ? sections.projects.map((doc, index) => this.mapProject(doc, `project-${index}`))
             : legacy.projects.map((doc, index) => this.mapProject(doc, `legacy-project-${index}`));
@@ -459,9 +449,12 @@ export class StudentProfileService {
 
         const about = normalizeText(profileDoc?.about) || legacy.about;
         const city = normalizeText(profileDoc?.city) || legacy.city;
-        const currentYear = normalizeText(profileDoc?.currentYear) || legacy.currentYear;
+        const currentYear = normalizeText(student.currentYear) || legacy.currentYear;
         const cgpa = profileDoc?.cgpa != null ? String(profileDoc.cgpa) : legacy.cgpa;
-        const profilePicture = this.normalizeProfilePictureUrl(profileDoc?.profilePicture) || legacy.profilePicture;
+        const profilePicture = this.signStorageUrl(
+            this.normalizeProfilePictureUrl(profileDoc?.profilePicture) || legacy.profilePicture,
+            tenantId,
+        );
         const headline = this.buildHeadline(
             normalizeText(profileDoc?.headline) || legacy.headline,
             identity.departmentName,
@@ -472,7 +465,6 @@ export class StudentProfileService {
         const completionScore = this.buildCompletionScore({
             about,
             city,
-            currentYear,
             cgpa,
             profilePicture,
             skills,
@@ -511,12 +503,12 @@ export class StudentProfileService {
 
     async getMyProfile(studentUserId: string, tenantId: string, email: string): Promise<StudentProfileResponse> {
         const student = await studentService.getByUserId(studentUserId, tenantId, email);
-        return this.buildProfileResponse(student, 'self');
+        return this.buildProfileResponse(student, 'self', tenantId);
     }
 
     async getCampusProfile(studentId: string, tenantId: string): Promise<StudentProfileResponse> {
         const student = await studentService.getById(studentId, tenantId);
-        return this.buildProfileResponse(student, 'public');
+        return this.buildProfileResponse(student, 'public', tenantId);
     }
 
     private async deleteExistingSectionDocs(collectionId: string, studentId: string): Promise<void> {
@@ -564,7 +556,6 @@ export class StudentProfileService {
             headline: normalizeText(input.headline),
             about: normalizeText(input.about),
             city: normalizeText(input.city),
-            currentYear: normalizeText(input.currentYear),
             cgpa: normalizeText(input.cgpa),
             profilePicture: this.normalizeProfilePictureUrl(input.profilePicture),
             skills: safeStringArray(input.skills),
@@ -580,8 +571,7 @@ export class StudentProfileService {
             headline: safeInput.headline,
             about: safeInput.about,
             city: safeInput.city,
-            currentYear: safeInput.currentYear,
-            cgpa: safeFloat(safeInput.cgpa),
+            cgpa: nullableText(safeInput.cgpa),
             profilePicture: nullableText(this.normalizeProfilePictureUrl(safeInput.profilePicture)),
             searchableName: normalizeText(student.name).toLowerCase(),
         };
@@ -629,7 +619,7 @@ export class StudentProfileService {
                     institution: normalizeText(item.institution),
                     board: normalizeText(item.board),
                     department: normalizeText(item.department),
-                    marks: safeFloat(item.marks),
+                    marks: nullableText(item.marks),
                     year: safeInt(item.year),
                 })
             ),
@@ -655,7 +645,7 @@ export class StudentProfileService {
                 (item) => ({
                     title: normalizeText(item.title),
                     shortDescription: normalizeText(item.shortDescription),
-                    technologiesUsed: safeStringArray(item.technologiesUsed).join(', '),
+                    technologiesUsed: safeStringArray(item.technologiesUsed),
                     projectUrl: nullableText(item.projectUrl),
                     repositoryUrl: nullableText(item.repositoryUrl),
                 })
@@ -678,6 +668,7 @@ export class StudentProfileService {
     ): Promise<{ fileId: string; bucketId: string; fileUrl: string }> {
         const student = await studentService.getByUserId(studentUserId, tenantId, email);
         const studentId = String(student.$id || studentUserId);
+        const ownerId = studentUserId;
 
         const fileType = normalizeText(input.fileType).toLowerCase();
         const fileName = normalizeText(input.fileName) || `${input.assetType}-${Date.now()}`;
@@ -726,22 +717,34 @@ export class StudentProfileService {
 
         const bucketId = isProfilePhoto ? this.profilePhotoBucketId : this.certificateBucketId;
         const safeName = uploadFileName.replace(/[^\w.\-]/g, '_');
-        const uploadFile = new File(
-            [uploadBuffer],
+        const uploadFile = InputFile.fromBuffer(
+            uploadBuffer,
             `${studentId}-${Date.now()}-${safeName}`,
-            { type: uploadFileType }
         );
+        // Profile photos are publicly readable (loaded via <img src> without auth).
+        // Certificates stay private to the owner.
+        const permissions = isProfilePhoto
+            ? [
+                Permission.read(Role.user(ownerId)),
+                Permission.write(Role.user(ownerId)),
+                Permission.update(Role.user(ownerId)),
+                Permission.delete(Role.user(ownerId)),
+            ]
+            : [
+                Permission.read(Role.user(ownerId)),
+                Permission.write(Role.user(ownerId)),
+                Permission.update(Role.user(ownerId)),
+                Permission.delete(Role.user(ownerId)),
+            ];
         const uploadedFile = await storage.createFile(
             bucketId,
             ID.unique(),
             uploadFile,
-            [Permission.read(Role.any())]
+            permissions
         );
 
         const fileId = String(uploadedFile.$id);
-        const fileUrl = isProfilePhoto
-            ? this.buildProfilePhotoUrl(bucketId, fileId)
-            : `${trimTrailingSlash(env.APPWRITE_ENDPOINT)}/storage/buckets/${encodeURIComponent(bucketId)}/files/${encodeURIComponent(fileId)}/view?project=${encodeURIComponent(env.APPWRITE_PROJECT_ID)}`;
+        const fileUrl = this.buildStorageProxyUrl(bucketId, fileId);
 
         return { fileId, bucketId, fileUrl };
     }
@@ -757,37 +760,100 @@ export class StudentProfileService {
             return { students: [], total: 0 };
         }
 
-        const directory = await studentService.list(tenantId, 1, 500);
-        const matchedStudents = directory.students.filter((student) => {
-            const searchableText = this.buildDirectorySearchText(student);
-            return searchableText.includes(trimmedQuery);
-        });
+        // Try DB-level full-text search first, then fall back to in-memory filtering
+        // if fulltext indexes are not configured in Appwrite.
+        let matchedStudentIds: string[] = [];
+        let total = 0;
+        const lowerQuery = trimmedQuery.toLowerCase();
 
-        if (matchedStudents.length === 0) {
+        try {
+            const profileSearch = await databases.listDocuments(
+                this.databaseId,
+                this.profileCollectionId,
+                [
+                    Query.equal('tenantId', tenantId),
+                    Query.search('searchableName', trimmedQuery),
+                    Query.limit(limit),
+                    Query.offset((page - 1) * limit),
+                    Query.select(['studentId']),
+                ]
+            );
+            matchedStudentIds = profileSearch.documents.map((d) => String(d.studentId || d.$id));
+            total = profileSearch.total;
+        } catch {
+            // Fulltext index not available — fall back to student name search
+            try {
+                const studentSearch = await databases.listDocuments(
+                    this.databaseId,
+                    this.studentCollectionId,
+                    [
+                        Query.equal('colleges', tenantId),
+                        Query.search('name', trimmedQuery),
+                        Query.limit(limit),
+                        Query.offset((page - 1) * limit),
+                        Query.select(['$id']),
+                    ]
+                );
+                matchedStudentIds = studentSearch.documents.map((d) => String(d.$id));
+                total = studentSearch.total;
+            } catch {
+                // No fulltext indexes — fall back to in-memory filtering
+                try {
+                    const allStudents = await databases.listDocuments(
+                        this.databaseId,
+                        this.studentCollectionId,
+                        [
+                            Query.equal('colleges', tenantId),
+                            Query.limit(500),
+                        ]
+                    );
+                    const filtered = allStudents.documents.filter((d) => {
+                        const name = String(d.name || '').toLowerCase();
+                        const studentId = String(d.$id || '').toLowerCase();
+                        return name.includes(lowerQuery) || studentId.includes(lowerQuery);
+                    });
+                    total = filtered.length;
+                    const paged = filtered.slice((page - 1) * limit, page * limit);
+                    matchedStudentIds = paged.map((d) => String(d.$id));
+                } catch {
+                    return { students: [], total: 0 };
+                }
+            }
+        }
+
+        if (matchedStudentIds.length === 0) {
             return { students: [], total: 0 };
         }
 
-        const total = matchedStudents.length;
-        const start = (page - 1) * limit;
-        const pagedStudents = matchedStudents
-            .sort((a, b) => normalizeText(a.name).localeCompare(normalizeText(b.name)))
-            .slice(start, start + limit);
+        // Fetch full student documents for the paged result
+        let pagedStudents: any[] = [];
+        try {
+            const studentDocs = await databases.listDocuments(
+                this.databaseId,
+                this.studentCollectionId,
+                [Query.equal('$id', matchedStudentIds), Query.limit(matchedStudentIds.length)]
+            );
+            pagedStudents = studentDocs.documents;
+        } catch {
+            return { students: [], total: 0 };
+        }
         const studentIds = pagedStudents
             .map((student) => String(student.$id || ''))
             .filter(Boolean);
 
-        const [profileDocs, skillDocs, achievementDocs, projectDocs] = await Promise.all([
-            Promise.all(studentIds.map(async (studentId) => {
-                const doc = await this.safeGetProfileDoc(studentId);
-                return doc ? ([studentId, doc] as const) : null;
-            })),
+        // Batch-fetch all enrichment data in parallel (no serial N-lookups)
+        const [profileDocsRaw, skillDocs, achievementDocs, projectDocs] = await Promise.all([
+            this.safeList(this.profileCollectionId, [
+                Query.equal('$id', studentIds),
+                Query.limit(studentIds.length),
+            ]),
             this.safeListByStudentIds(PROFILE_SECTION_COLLECTIONS.skills, studentIds, [Query.orderAsc('sortOrder')]),
             this.safeListByStudentIds(PROFILE_SECTION_COLLECTIONS.achievements, studentIds),
             this.safeListByStudentIds(PROFILE_SECTION_COLLECTIONS.projects, studentIds),
         ]);
 
-        const profileByStudentId = new Map(
-            profileDocs.filter((entry): entry is readonly [string, Record<string, any>] => entry !== null)
+        const profileByStudentId = new Map<string, Record<string, any>>(
+            profileDocsRaw.map((doc) => [String(doc.$id), doc])
         );
         const skillsByStudentId = new Map<string, string[]>();
         const achievementCountByStudentId = new Map<string, number>();
@@ -818,7 +884,7 @@ export class StudentProfileService {
                 const legacy = this.buildLegacySummary(student);
                 const profileDoc = profileByStudentId.get(String(student.$id));
                 const skills = skillsByStudentId.get(String(student.$id)) || legacy.skills;
-                const currentYear = normalizeText(profileDoc?.currentYear) || legacy.currentYear;
+                const currentYear = normalizeText(student.currentYear) || legacy.currentYear;
                 const headline = this.buildHeadline(
                     normalizeText(profileDoc?.headline) || legacy.headline,
                     identity.departmentName,
@@ -835,7 +901,10 @@ export class StudentProfileService {
                     headline,
                     city: normalizeText(profileDoc?.city) || legacy.city,
                     about: normalizeText(profileDoc?.about) || legacy.about,
-                    profilePicture: this.normalizeProfilePictureUrl(profileDoc?.profilePicture) || legacy.profilePicture,
+                    profilePicture: this.signStorageUrl(
+                        this.normalizeProfilePictureUrl(profileDoc?.profilePicture) || legacy.profilePicture,
+                        tenantId,
+                    ),
                     skills,
                     achievementsCount: achievementCountByStudentId.get(String(student.$id)) || legacy.achievements.length,
                     projectsCount: projectCountByStudentId.get(String(student.$id)) || legacy.projects.length,

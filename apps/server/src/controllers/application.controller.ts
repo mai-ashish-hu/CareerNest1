@@ -23,10 +23,18 @@ export class ApplicationController {
     async list(req: Request, res: Response, next: NextFunction) {
         try {
             const { page, limit } = parsePagination(req);
-            const filters: { driveId?: string; studentId?: string; stage?: string } = {};
+            const filters: { driveId?: string; studentId?: string; stage?: string; department?: string } = {};
 
             if (req.query.driveId) filters.driveId = req.query.driveId as string;
             if (req.query.stage) filters.stage = req.query.stage as string;
+
+            // TPO Assistant is scoped to their department only
+            if (req.user?.role === 'tpo_assistant' && req.user.department) {
+                filters.department = req.user.department;
+            }
+            if (req.user?.role === 'tpo' && req.query.department) {
+                filters.department = req.query.department as string;
+            }
 
             // Students can only see their own applications
             if (req.user?.role === 'student') {
@@ -50,6 +58,31 @@ export class ApplicationController {
 
             const result = await applicationService.list(req.tenantId!, page, limit, filters);
             sendPaginated(res, result.applications, result.total, page, limit);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    async getById(req: Request, res: Response, next: NextFunction) {
+        try {
+            const companyId = req.user?.role === 'company' ? req.user.companyId : undefined;
+            if (req.user?.role === 'company' && !companyId) {
+                throw new ForbiddenError('Company profile not found');
+            }
+
+            const application = await applicationService.getByIdWithDetails(req.params.id, req.tenantId!) as any;
+
+            // Company: verify the drive belongs to their company
+            if (companyId) {
+                await driveService.getById(application.driveId as string, req.tenantId, companyId);
+            }
+
+            // Student: can only view their own application
+            if (req.user?.role === 'student' && application.studentId !== req.user.$id) {
+                throw new ForbiddenError('Access denied');
+            }
+
+            sendSuccess(res, application);
         } catch (error) {
             next(error);
         }

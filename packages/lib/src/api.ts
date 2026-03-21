@@ -19,7 +19,16 @@ async function apiFetch<T>(endpoint: string, options: FetchOptions = {}): Promis
     if (token) headers['Authorization'] = `Bearer ${token}`;
     const url = `${API_BASE}${endpoint}`;
     const response = await fetch(url, { ...fetchOptions, headers });
-    const data = await response.json() as ApiResponseShape;
+    let data: ApiResponseShape;
+    try {
+        data = await response.json() as ApiResponseShape;
+    } catch {
+        throw new ApiClientError(
+            `Server returned non-JSON response (HTTP ${response.status})`,
+            'INVALID_RESPONSE',
+            response.status,
+        );
+    }
     if (!response.ok) throw new ApiClientError(data?.error?.message || 'An error occurred', data?.error?.code || 'UNKNOWN', response.status, data?.error?.details);
     return data as unknown as T;
 }
@@ -39,6 +48,7 @@ export const api = {
         getById: (token: string, id: string) => apiFetch(`/tenants/${id}`, { token }),
         create: (token: string, data: unknown) => apiFetch('/tenants', { method: 'POST', body: JSON.stringify(data), token }),
         update: (token: string, id: string, data: unknown) => apiFetch(`/tenants/${id}`, { method: 'PATCH', body: JSON.stringify(data), token }),
+        delete: (token: string, id: string) => apiFetch(`/tenants/${id}`, { method: 'DELETE', token }),
         getTeamMembers: (token: string, id: string) => apiFetch(`/tenants/${id}/team`, { token }),
         listDepartments: (token: string, id: string) => apiFetch(`/tenants/${id}/departments`, { token }),
         createDepartment: (token: string, id: string, data: unknown) => apiFetch(`/tenants/${id}/departments`, { method: 'POST', body: JSON.stringify(data), token }),
@@ -50,6 +60,7 @@ export const api = {
         getById: (token: string, id: string) => apiFetch(`/companies/${id}`, { token }),
         create: (token: string, data: unknown) => apiFetch('/companies', { method: 'POST', body: JSON.stringify(data), token }),
         update: (token: string, id: string, data: unknown) => apiFetch(`/companies/${id}`, { method: 'PATCH', body: JSON.stringify(data), token }),
+        delete: (token: string, id: string) => apiFetch(`/companies/${id}`, { method: 'DELETE', token }),
     },
     drives: {
         list: (token: string, params?: string) => apiFetch(`/drives${params ? `?${params}` : ''}`, { token }),
@@ -62,6 +73,7 @@ export const api = {
     },
     applications: {
         list: (token: string, params?: string) => apiFetch(`/applications${params ? `?${params}` : ''}`, { token }),
+        getById: (token: string, id: string) => apiFetch(`/applications/${id}`, { token }),
         create: (token: string, data: unknown) => apiFetch('/applications', { method: 'POST', body: JSON.stringify(data), token }),
         updateStage: (token: string, id: string, stage: string) => apiFetch(`/applications/${id}/stage`, { method: 'PATCH', body: JSON.stringify({ stage }), token }),
     },
@@ -82,12 +94,37 @@ export const api = {
         listMessages: (token: string, channelId: string) => apiFetch(`/campus-chat/messages?channelId=${encodeURIComponent(channelId)}`, { token }),
         sendMessage: (token: string, data: unknown) => apiFetch('/campus-chat/messages', { method: 'POST', body: JSON.stringify(data), token }),
     },
+    collegeCampusChat: {
+        listChannels: (token: string) => apiFetch('/college-campus-chat/channels', { token }),
+        listMessages: (token: string, channelId: string) => apiFetch(`/college-campus-chat/messages?channelId=${encodeURIComponent(channelId)}`, { token }),
+        createChannel: (token: string, data: unknown) => apiFetch('/college-campus-chat/channels', { method: 'POST', body: JSON.stringify(data), token }),
+    },
     courses: {
         list: (token: string, params?: string) => apiFetch(`/courses${params ? `?${params}` : ''}`, { token }),
         getById: (token: string, id: string) => apiFetch(`/courses/${id}`, { token }),
         create: (token: string, data: unknown) => apiFetch('/courses', { method: 'POST', body: JSON.stringify(data), token }),
         update: (token: string, id: string, data: unknown) => apiFetch(`/courses/${id}`, { method: 'PATCH', body: JSON.stringify(data), token }),
         delete: (token: string, id: string) => apiFetch(`/courses/${id}`, { method: 'DELETE', token }),
+        // Sections
+        listSections: (token: string, courseId: string) => apiFetch(`/courses/${courseId}/sections`, { token }),
+        createSection: (token: string, courseId: string, data: unknown) => apiFetch(`/courses/${courseId}/sections`, { method: 'POST', body: JSON.stringify(data), token }),
+        getSection: (token: string, courseId: string, sectionId: string) => apiFetch(`/courses/${courseId}/sections/${sectionId}`, { token }),
+        updateSection: (token: string, courseId: string, sectionId: string, data: unknown) => apiFetch(`/courses/${courseId}/sections/${sectionId}`, { method: 'PATCH', body: JSON.stringify(data), token }),
+        deleteSection: (token: string, courseId: string, sectionId: string) => apiFetch(`/courses/${courseId}/sections/${sectionId}`, { method: 'DELETE', token }),
+        reorderSections: (token: string, courseId: string, data: unknown) => apiFetch(`/courses/${courseId}/sections/reorder`, { method: 'PUT', body: JSON.stringify(data), token }),
+        // Chat
+        listChatMessages: (token: string, courseId: string, params?: string) => apiFetch(`/courses/${courseId}/chat${params ? `?${params}` : ''}`, { token }),
+        sendChatMessage: (token: string, courseId: string, data: unknown) => apiFetch(`/courses/${courseId}/chat`, { method: 'POST', body: JSON.stringify(data), token }),
+    },
+    streams: {
+        list: (token: string, params?: string) => apiFetch(`/streams${params ? `?${params}` : ''}`, { token }),
+        getById: (token: string, id: string) => apiFetch(`/streams/${id}`, { token }),
+        create: (token: string, data: unknown) => apiFetch('/streams', { method: 'POST', body: JSON.stringify(data), token }),
+        update: (token: string, id: string, data: unknown) => apiFetch(`/streams/${id}`, { method: 'PATCH', body: JSON.stringify(data), token }),
+        delete: (token: string, id: string) => apiFetch(`/streams/${id}`, { method: 'DELETE', token }),
+        start: (token: string, id: string) => apiFetch(`/streams/${id}/start`, { method: 'POST', token }),
+        end: (token: string, id: string) => apiFetch(`/streams/${id}/end`, { method: 'POST', token }),
+        join: (token: string, id: string, displayName?: string) => apiFetch(`/streams/${id}/join`, { method: 'POST', body: JSON.stringify({ displayName: displayName || 'Viewer' }), token }),
     },
     interviews: {
         list: (token: string, params?: string) => apiFetch(`/interviews${params ? `?${params}` : ''}`, { token }),
@@ -96,17 +133,19 @@ export const api = {
         update: (token: string, id: string, data: unknown) => apiFetch(`/interviews/${id}`, { method: 'PATCH', body: JSON.stringify(data), token }),
         cancel: (token: string, id: string) => apiFetch(`/interviews/${id}`, { method: 'DELETE', token }),
         getRoomDetails: (token: string, roomId: string) => apiFetch(`/interviews/room/${roomId}`, { token }),
+        join: (token: string, id: string) => apiFetch(`/interviews/${id}/join`, { method: 'POST', body: JSON.stringify({}), token }),
+        extend: (token: string, id: string, addedMinutes: 30 | 45 | 60) =>
+            apiFetch(`/interviews/${id}/extend`, { method: 'POST', body: JSON.stringify({ addedMinutes }), token }),
+        executeCode: (token: string, data: { language: string; code: string; stdin?: string; input?: string }) =>
+            apiFetch('/interviews/execute-code', { method: 'POST', body: JSON.stringify(data), token }),
     },
     interviewSignal: {
-        send: (token: string, roomId: string, data: { type: string; targetId?: string; data: unknown }) =>
-            apiFetch(`/interview-signal/rooms/${roomId}/signals`, { method: 'POST', body: JSON.stringify(data), token }),
-        poll: (token: string, roomId: string, since?: string) =>
-            apiFetch(`/interview-signal/rooms/${roomId}/signals${since ? `?since=${encodeURIComponent(since)}` : ''}`, { token }),
-        cleanup: (token: string, roomId: string) =>
-            apiFetch(`/interview-signal/rooms/${roomId}`, { method: 'DELETE', token }),
+        getAblyToken: (token: string, roomId: string) =>
+            apiFetch(`/interview-signal/rooms/${roomId}/ably-token`, { token }),
     },
     announcements: {
         list: (token: string, params?: string) => apiFetch(`/announcements${params ? `?${params}` : ''}`, { token }),
+        getById: (token: string, id: string) => apiFetch(`/announcements/${id}`, { token }),
         create: (token: string, data: unknown) => apiFetch('/announcements', { method: 'POST', body: JSON.stringify(data), token }),
         update: (token: string, id: string, data: unknown) => apiFetch(`/announcements/${id}`, { method: 'PATCH', body: JSON.stringify(data), token }),
         delete: (token: string, id: string) => apiFetch(`/announcements/${id}`, { method: 'DELETE', token }),

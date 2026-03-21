@@ -10,7 +10,7 @@ import type {
 export type EditableStudentProfile = Required<
     Pick<
         UpdateStudentProfileInput,
-        'headline' | 'about' | 'city' | 'currentYear' | 'cgpa' | 'profilePicture'
+        'headline' | 'about' | 'city' | 'cgpa' | 'profilePicture'
     >
 > & {
     skills: string[];
@@ -65,9 +65,8 @@ export function buildEditableProfile(profile: StudentProfileResponse): EditableS
         headline: profile.summary.headline || '',
         about: profile.summary.about || '',
         city: profile.summary.city || '',
-        currentYear: profile.summary.currentYear || '',
         cgpa: profile.summary.cgpa || '',
-        profilePicture: profile.summary.profilePicture || '',
+        profilePicture: normalizeProfilePictureUrl(profile.summary.profilePicture),
         skills: [...(profile.summary.skills || [])],
         achievements: profile.achievements.map(({ id: _id, ...achievement }) => achievement),
         education: profile.education.map(({ id: _id, ...education }) => education),
@@ -93,6 +92,47 @@ export function getProfileInitials(name: string): string {
         .slice(0, 2)
         .map((part) => part[0]?.toUpperCase() || '')
         .join('') || 'CN';
+}
+
+function safeDecodeUriComponent(value: string): string {
+    try {
+        return decodeURIComponent(value);
+    } catch {
+        return value;
+    }
+}
+
+export function normalizeProfilePictureUrl(value: string | null | undefined): string {
+    const normalized = typeof value === 'string' ? value.trim() : '';
+    if (!normalized) return '';
+    if (normalized.startsWith('/api/v1/storage/')) return normalized;
+    if (normalized.startsWith('/v1/storage/')) return `/api${normalized}`;
+
+    try {
+        const parsed = new URL(normalized);
+
+        if (parsed.hostname === 'api' && parsed.pathname.startsWith('/v1/storage/')) {
+            return `/api${parsed.pathname}${parsed.search}`;
+        }
+
+        if (parsed.pathname.startsWith('/api/v1/storage/')) {
+            return `${parsed.pathname}${parsed.search}`;
+        }
+    } catch {
+        // Ignore parse errors and continue trying Appwrite URL pattern normalization.
+    }
+
+    const appwriteFileMatch = normalized.match(
+        /\/storage\/buckets\/([^/]+)\/files\/([^/]+)\/(view|preview)\/?(?:\?.*)?$/
+    );
+
+    if (!appwriteFileMatch) {
+        return normalized;
+    }
+
+    const bucketId = safeDecodeUriComponent(appwriteFileMatch[1]);
+    const fileId = safeDecodeUriComponent(appwriteFileMatch[2]);
+    return `/api/v1/storage/${encodeURIComponent(bucketId)}/${encodeURIComponent(fileId)}`;
 }
 
 export function formatJoinedDate(value: string): string {

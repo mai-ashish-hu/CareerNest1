@@ -45,20 +45,20 @@ export function Modal({
     return (
         <div
             ref={overlayRef}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
             onClick={(event) => event.target === overlayRef.current && onClose()}
         >
             <div
                 className={cn(
-                    'flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl',
+                    'flex max-h-[90vh] w-full flex-col overflow-hidden rounded-lg border border-surface-200 bg-white shadow-md',
                     sizes[size]
                 )}
             >
-                <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-                    <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
+                <div className="flex items-center justify-between border-b border-surface-200 px-5 py-4">
+                    <h3 className="text-base font-semibold text-surface-900">{title}</h3>
                     <button
                         onClick={onClose}
-                        className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        className="rounded-md p-1.5 text-surface-400 transition-colors hover:bg-surface-100 hover:text-surface-700"
                     >
                         <X size={18} />
                     </button>

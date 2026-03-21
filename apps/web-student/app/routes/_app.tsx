@@ -7,7 +7,7 @@ import { requireUserSession } from '~/auth.server';
 import { Sidebar } from '~/components/Sidebar';
 import { Header } from '~/components/Header';
 import { api } from '@careernest/lib';
-import { LayoutDashboard, UserCircle, Briefcase, FileText, Megaphone, Settings, Search, MessagesSquare, BookOpen, Video } from 'lucide-react';
+import { LayoutDashboard, UserCircle, Briefcase, FileText, Megaphone, Settings, Search, MessagesSquare, BookOpen, Video, PencilLine } from 'lucide-react';
 
 const links = [
     { to: '/dashboard', label: 'Dashboard', icon: <LayoutDashboard size={20} /> },
@@ -17,6 +17,7 @@ const links = [
     { to: '/drives', label: 'Drives', icon: <Briefcase size={20} /> },
     { to: '/applications', label: 'Applications', icon: <FileText size={20} /> },
     { to: '/courses', label: 'Courses', icon: <BookOpen size={20} /> },
+    { to: 'https://resume.careernest.tech', label: 'Resume Builder', icon: <PencilLine size={20} />, external: true },
     { to: '/interviews', label: 'Interviews', icon: <Video size={20} /> },
     { to: '/announcements', label: 'Announcements', icon: <Megaphone size={20} /> },
     { to: '/settings', label: 'Settings', icon: <Settings size={20} /> },
@@ -82,9 +83,7 @@ export default function StudentLayout() {
     const toggleSidebar = useCallback(() => setSidebarOpen((v) => !v), []);
 
     return (
-        <div className="relative flex min-h-screen">
-            <div className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.08),_transparent_28%),radial-gradient(circle_at_bottom_right,_rgba(14,165,233,0.08),_transparent_26%)]" />
-
+        <div className="flex min-h-screen bg-surface-25">
             <Sidebar
                 links={links}
                 isOpen={sidebarOpen}
@@ -99,7 +98,7 @@ export default function StudentLayout() {
                 }}
             />
 
-            <div className="min-w-0 flex-1 lg:ml-72">
+            <div className="min-w-0 flex-1 lg:ml-64">
                 <Header
                     userName={user.name}
                     userRole={user.role}
@@ -108,8 +107,8 @@ export default function StudentLayout() {
                     currentYear={profileSummary.currentYear}
                     onMenuToggle={toggleSidebar}
                 />
-                <main className="relative p-4 sm:p-6 lg:p-8">
-                    <div className="mx-auto max-w-7xl">
+                <main className="p-4 sm:p-6 lg:p-8">
+                    <div className="mx-auto max-w-6xl">
                         <Outlet />
                     </div>
                 </main>

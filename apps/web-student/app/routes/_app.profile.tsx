@@ -23,6 +23,7 @@ import { json, redirect } from '@remix-run/node';
 import { useActionData, useLoaderData, useNavigation, useNavigate } from '@remix-run/react';
 import { api, ApiClientError } from '@careernest/lib';
 import { StudentProfileView } from '~/components/StudentProfileView';
+import { InlineCertificateViewer } from '~/components/InlineCertificateViewer';
 import { requireUserSession } from '~/auth.server';
 import {
     buildEditableProfile,
@@ -31,6 +32,7 @@ import {
     emptyEducation,
     emptyExperience,
     emptyProject,
+    normalizeProfilePictureUrl,
     parseJsonArray,
 } from '~/utils/student-profile';
 
@@ -55,7 +57,6 @@ const DEFAULT_PROFILE: EditableStudentProfile = {
     headline: '',
     about: '',
     city: '',
-    currentYear: '',
     cgpa: '',
     profilePicture: '',
     skills: [],
@@ -103,7 +104,6 @@ export async function action({ request }: ActionFunctionArgs) {
         headline: String(formData.get('headline') || ''),
         about: String(formData.get('about') || ''),
         city: String(formData.get('city') || ''),
-        currentYear: String(formData.get('currentYear') || ''),
         cgpa: String(formData.get('cgpa') || ''),
         profilePicture: String(formData.get('profilePicture') || ''),
         skills: parseJsonArray<string>(formData.get('skillsJson')),
@@ -170,7 +170,6 @@ function buildPreviewProfile(
             headline: form.headline,
             about: form.about,
             city: form.city,
-            currentYear: form.currentYear,
             cgpa: form.cgpa,
             profilePicture: form.profilePicture,
             skills: form.skills,
@@ -215,12 +214,12 @@ function StatusCard({
     description: string;
 }) {
     return (
-        <div className="student-surface-card px-4 py-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-surface-400">
+        <div className="rounded-lg border border-surface-200 bg-white px-4 py-3">
+            <p className="text-xs font-medium text-surface-400 uppercase tracking-wider">
                 {label}
             </p>
-            <p className="mt-3 text-2xl font-bold text-surface-900">{value}</p>
-            <p className="mt-1 text-sm leading-6 text-surface-500">{description}</p>
+            <p className="mt-1 text-xl font-semibold text-surface-900">{value}</p>
+            <p className="mt-1 text-xs text-surface-500">{description}</p>
         </div>
     );
 }
@@ -237,26 +236,26 @@ function SectionShell({
     action?: ReactNode;
 }) {
     return (
-        <Card className="student-surface-card !overflow-hidden !p-0">
-            <div className="border-b border-surface-100 bg-gradient-to-r from-emerald-50/80 via-white to-sky-50/60 px-5 py-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="rounded-lg border border-surface-200 bg-white overflow-hidden">
+            <div className="border-b border-surface-200 px-5 py-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                        <h2 className="text-xl font-semibold text-surface-900">{title}</h2>
-                        <p className="mt-1 text-sm text-surface-500">{subtitle}</p>
+                        <h2 className="text-sm font-semibold text-surface-900">{title}</h2>
+                        <p className="text-xs text-surface-500">{subtitle}</p>
                     </div>
                     {action}
                 </div>
             </div>
-            <div className="p-5 bg-white">{children}</div>
-        </Card>
+            <div className="p-5">{children}</div>
+        </div>
     );
 }
 
 function LockedField({ label, value }: { label: string; value: string }) {
     return (
-        <div className="student-muted-panel px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-surface-400">{label}</p>
-            <p className="mt-1 text-sm font-medium text-surface-700">{value || 'Not available'}</p>
+        <div className="rounded-md bg-surface-50 px-3 py-2.5">
+            <p className="text-xs font-medium text-surface-400">{label}</p>
+            <p className="mt-0.5 text-sm text-surface-700">{value || 'Not available'}</p>
         </div>
     );
 }
@@ -276,73 +275,44 @@ function EditingSidebar({
     ];
 
     return (
-        <div className="space-y-6">
-            <Card className="student-surface-card !p-5">
-                <div className="flex items-start gap-3">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-50 text-primary-600">
-                        <Sparkles size={18} />
-                    </div>
-                    <div>
-                        <h2 className="text-lg font-semibold text-surface-900">Editing mode</h2>
-                        <p className="mt-1 text-sm leading-6 text-surface-500">
-                            Edit your sections directly. Click Save changes above when you are done.
-                        </p>
-                    </div>
+        <div className="space-y-4">
+            <div className="rounded-lg border border-surface-200 bg-white p-4">
+                <h2 className="text-sm font-semibold text-surface-900">Checklist</h2>
+                <div className="mt-3 space-y-2">
+                    {checklist.map((item) => (
+                        <div key={item.label} className="flex items-center gap-2 text-sm text-surface-600">
+                            <CheckCircle2
+                                size={14}
+                                className={item.done ? 'text-green-600' : 'text-surface-300'}
+                            />
+                            <span>{item.label}</span>
+                        </div>
+                    ))}
                 </div>
-
-                <div className="mt-4 grid grid-cols-2 gap-3">
-                    <div className="student-muted-panel px-4 py-3">
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-surface-400">
-                            Skills
-                        </p>
-                        <p className="mt-2 text-xl font-bold text-surface-900">
-                            {profile.summary.skills.length}
-                        </p>
-                    </div>
-                    <div className="student-muted-panel px-4 py-3">
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-surface-400">
-                            Shared blocks
-                        </p>
-                        <p className="mt-2 text-xl font-bold text-surface-900">{sharedBlocks}/6</p>
-                    </div>
+                <div className="mt-3 pt-3 border-t border-surface-100 flex items-center justify-between text-xs text-surface-500">
+                    <span>Skills: {profile.summary.skills.length}</span>
+                    <span>Sections: {sharedBlocks}/6</span>
                 </div>
+            </div>
 
-                <div className="mt-5 rounded-[1.5rem] border border-emerald-100 bg-gradient-to-br from-emerald-50 to-sky-50 p-4">
-                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-surface-500">
-                        Completion checklist
-                    </p>
-                    <div className="mt-3 space-y-2.5">
-                        {checklist.map((item) => (
-                            <div key={item.label} className="flex items-center gap-2 text-sm text-surface-600">
-                                <CheckCircle2
-                                    size={16}
-                                    className={item.done ? 'text-emerald-600' : 'text-surface-300'}
-                                />
-                                <span>{item.label}</span>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            </Card>
-
-            <Card className="student-surface-card !p-5">
-                <h2 className="text-lg font-semibold text-surface-900">Locked identity</h2>
-                <p className="mt-1 text-sm text-surface-500">
-                    These fields come from your college records and cannot be edited here.
+            <div className="rounded-lg border border-surface-200 bg-white p-4">
+                <h2 className="text-sm font-semibold text-surface-900">Identity</h2>
+                <p className="text-xs text-surface-500 mt-1">
+                    From college records. Cannot be edited.
                 </p>
 
-                <div className="mt-4 space-y-3">
+                <div className="mt-3 space-y-2">
                     <LockedField label="Name" value={profile.identity.name} />
                     <LockedField label="Email" value={profile.identity.email} />
                     <LockedField label="Department" value={profile.identity.departmentName} />
                     <LockedField label="College" value={profile.identity.collegeName} />
                 </div>
 
-                <div className="mt-4 flex items-start gap-2 rounded-2xl bg-surface-50 px-4 py-3 text-sm text-surface-500">
-                    <Lock size={16} className="mt-0.5 shrink-0" />
-                    <span>Contact details remain hidden from other students on campus.</span>
+                <div className="mt-3 flex items-start gap-2 rounded-md bg-surface-50 px-3 py-2 text-xs text-surface-500">
+                    <Lock size={14} className="mt-0.5 shrink-0" />
+                    <span>Contact details are hidden from other students.</span>
                 </div>
-            </Card>
+            </div>
         </div>
     );
 }
@@ -361,10 +331,12 @@ export default function Profile() {
         profile ? buildEditableProfile(profile) : DEFAULT_PROFILE
     );
     const [skillInput, setSkillInput] = useState('');
+    const [techInputs, setTechInputs] = useState<Record<number, string>>({});
     const [isEditing, setIsEditing] = useState(false);
     const [hasProfileImageError, setHasProfileImageError] = useState(false);
     const [profilePreview, setProfilePreview] = useState<string | null>(null);
     const [profileFileError, setProfileFileError] = useState<string | null>(null);
+    const normalizedProfilePicture = normalizeProfilePictureUrl(form.profilePicture);
 
     useEffect(() => {
         return () => {
@@ -382,7 +354,7 @@ export default function Profile() {
 
     useEffect(() => {
         setHasProfileImageError(false);
-    }, [form.profilePicture]);
+    }, [normalizedProfilePicture]);
 
     // Auto-clear the ?saved=1 param after 3 seconds
     useEffect(() => {
@@ -403,12 +375,12 @@ export default function Profile() {
     if (!profile) {
         return (
             <div className="space-y-6 animate-fade-in">
-                <Card className="student-surface-card !p-6">
-                    <h1 className="text-2xl font-bold text-surface-900">My Profile</h1>
-                    <p className="mt-1 text-surface-500">
+                <div className="rounded-lg border border-surface-200 bg-white p-6">
+                    <h1 className="text-lg font-semibold text-surface-900">Profile</h1>
+                    <p className="mt-1 text-sm text-surface-500">
                         Your student record is not ready yet. Contact your placement cell.
                     </p>
-                </Card>
+                </div>
             </div>
         );
     }
@@ -420,6 +392,7 @@ export default function Profile() {
     const resetToSavedProfile = () => {
         setForm(buildEditableProfile(profile));
         setSkillInput('');
+        setTechInputs({});
         if (profilePreview) URL.revokeObjectURL(profilePreview);
         setProfilePreview(null);
         setProfileFileError(null);
@@ -491,6 +464,32 @@ export default function Profile() {
         }));
     };
 
+    const addTech = (projectIndex: number) => {
+        const tech = (techInputs[projectIndex] || '').trim();
+        if (!tech) return;
+        setForm((current) => {
+            const nextProjects = [...current.projects];
+            const project = { ...nextProjects[projectIndex] };
+            if (project.technologiesUsed.includes(tech)) {
+                return current;
+            }
+            project.technologiesUsed = [...project.technologiesUsed, tech];
+            nextProjects[projectIndex] = project;
+            return { ...current, projects: nextProjects };
+        });
+        setTechInputs((current) => ({ ...current, [projectIndex]: '' }));
+    };
+
+    const removeTech = (projectIndex: number, tech: string) => {
+        setForm((current) => {
+            const nextProjects = [...current.projects];
+            const project = { ...nextProjects[projectIndex] };
+            project.technologiesUsed = project.technologiesUsed.filter((t) => t !== tech);
+            nextProjects[projectIndex] = project;
+            return { ...current, projects: nextProjects };
+        });
+    };
+
     const startEditing = () => {
         setIsEditing(true);
     };
@@ -501,75 +500,55 @@ export default function Profile() {
     };
 
     return (
-        <div className="space-y-8 animate-fade-in">
-            <Card className="student-surface-card !p-0">
-                <div className="px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
-                    <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-                        <div className="max-w-2xl">
-                            <Badge variant={isEditing ? 'bg-amber-50 text-amber-700' : 'bg-primary-50 text-primary-700'}>
-                                {isEditing ? 'Edit mode' : 'Campus profile'}
-                            </Badge>
-                            <h1 className="mt-3 text-3xl font-bold text-surface-900">Manage your campus profile</h1>
-                            <p className="mt-2 text-surface-500">
-                                {isEditing
-                                    ? 'Update your public student profile here. The preview below changes immediately so you can review before saving.'
-                                    : 'Review how students inside your college see you. Switch to edit mode when you want to improve sections, then come back to the preview with one click.'}
-                            </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-3">
-                            {isEditing ? (
-                                <>
-                                    <Button type="button" variant="ghost" onClick={cancelEditing}>
-                                        <X size={16} />
-                                        Cancel
-                                    </Button>
-                                    <Button type="submit" form={formId} disabled={isSaving}>
-                                        <Save size={16} />
-                                        {isSaving ? 'Saving...' : 'Save changes'}
-                                    </Button>
-                                </>
-                            ) : (
-                                <Button type="button" onClick={startEditing}>
-                                    <PencilLine size={16} />
-                                    Edit profile
-                                </Button>
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="mt-6 grid gap-4 md:grid-cols-3">
-                        <StatusCard
-                            label="Completion"
-                            value={`${profile.summary.completionScore}%`}
-                            description="How complete your public campus profile currently looks."
-                        />
-                        <StatusCard
-                            label="Shared blocks"
-                            value={`${sharedBlocks}/6`}
-                            description="About, skills, achievements, education, experience, and projects."
-                        />
-                        <StatusCard
-                            label="Visibility"
-                            value="Campus only"
-                            description="Other students can discover you, but contact details stay hidden."
-                        />
-                    </div>
+        <div className="space-y-6 animate-fade-in">
+            {/* Page header with actions */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                    <h1 className="text-2xl font-semibold text-surface-900">Profile</h1>
+                    <p className="mt-1 text-sm text-surface-500">
+                        {isEditing ? 'Edit your profile. Preview updates in real time.' : 'How other students see you on campus.'}
+                    </p>
                 </div>
-            </Card>
-
-            {saved ? (
-                <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-                    <CheckCircle2 size={16} />
-                    Profile updated successfully.
+                <div className="flex items-center gap-2">
+                    {isEditing ? (
+                        <>
+                            <Button type="button" variant="ghost" onClick={cancelEditing}>
+                                <X size={16} />
+                                Cancel
+                            </Button>
+                            <Button type="submit" form={formId} disabled={isSaving}>
+                                <Save size={16} />
+                                {isSaving ? 'Saving...' : 'Save'}
+                            </Button>
+                        </>
+                    ) : (
+                        <Button type="button" onClick={startEditing}>
+                            <PencilLine size={16} />
+                            Edit
+                        </Button>
+                    )}
                 </div>
-            ) : null}
+            </div>
 
-            {actionData?.error ? (
-                <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            {/* Stats */}
+            <div className="grid gap-3 md:grid-cols-3">
+                <StatusCard label="Completion" value={`${profile.summary.completionScore}%`} description="Profile completeness" />
+                <StatusCard label="Sections" value={`${sharedBlocks}/6`} description="Active content blocks" />
+                <StatusCard label="Visibility" value="Campus" description="Visible to your college only" />
+            </div>
+
+            {saved && (
+                <div className="flex items-center gap-2 rounded-md border border-green-200 bg-green-50 px-4 py-2.5 text-sm text-green-700">
+                    <CheckCircle2 size={14} />
+                    Profile updated.
+                </div>
+            )}
+
+            {actionData?.error && (
+                <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
                     {actionData.error}
                 </div>
-            ) : null}
+            )}
 
             {isEditing ? (
                 <form id={formId} method="post" encType="multipart/form-data" className="space-y-4 sm:space-y-6">
@@ -580,86 +559,69 @@ export default function Profile() {
                     <input type="hidden" name="experienceJson" value={JSON.stringify(form.experience)} />
                     <input type="hidden" name="projectsJson" value={JSON.stringify(form.projects)} />
 
-                    {/* Editable profile banner */}
-                    <div className="student-surface-card !overflow-hidden">
-                        <div className="h-32 sm:h-40 rounded-t-2xl sm:rounded-t-[2rem] bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.18),_transparent_32%),linear-gradient(135deg,_rgba(236,253,245,1)_0%,_rgba(239,246,255,1)_100%)]" />
-                        <div className="px-4 pb-6 pt-0 sm:px-6 lg:px-8">
-                            <div className="-mt-14 flex flex-col gap-6">
-                                <div className="flex flex-col gap-5 sm:flex-row sm:items-end">
-                                    <div className="shrink-0">
-                                        {(profilePreview || (form.profilePicture && !hasProfileImageError)) ? (
-                                            <img
-                                                src={profilePreview || form.profilePicture}
-                                                alt={profile.identity.name}
-                                                onError={() => { if (!profilePreview) setHasProfileImageError(true); }}
-                                                className="h-28 w-28 rounded-[2rem] border-4 border-white object-cover shadow-xl"
-                                            />
-                                        ) : (
-                                            <div className="flex h-28 w-28 items-center justify-center rounded-[2rem] border-4 border-white bg-surface-900 text-3xl font-bold text-white shadow-xl">
-                                                {profile.identity.name.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)}
-                                            </div>
-                                        )}
+                    {/* Basic info */}
+                    <div className="rounded-lg border border-surface-200 bg-white p-5">
+                        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                            <div className="shrink-0">
+                                {(profilePreview || (normalizedProfilePicture && !hasProfileImageError)) ? (
+                                    <img
+                                        src={profilePreview || normalizedProfilePicture}
+                                        alt={profile.identity.name}
+                                        onError={() => { if (!profilePreview) setHasProfileImageError(true); }}
+                                        className="h-20 w-20 rounded-lg object-cover"
+                                    />
+                                ) : (
+                                    <div className="flex h-20 w-20 items-center justify-center rounded-lg bg-surface-100 text-xl font-semibold text-surface-600">
+                                        {profile.identity.name.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)}
                                     </div>
-                                    <div className="flex-1 pb-1">
-                                        <h1 className="text-3xl font-bold text-surface-900">{profile.identity.name}</h1>
-                                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                )}
+                            </div>
+                            <div className="flex-1">
+                                <h2 className="text-lg font-semibold text-surface-900">{profile.identity.name}</h2>
+                                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                    <Input
+                                        name="headline"
+                                        label="Headline"
+                                        value={form.headline}
+                                        onChange={(event) => setField('headline', event.target.value)}
+                                        placeholder="Frontend developer focused on React..."
+                                        maxLength={120}
+                                    />
+                                    <Input
+                                        name="city"
+                                        label="City"
+                                        value={form.city}
+                                        onChange={(event) => setField('city', event.target.value)}
+                                        placeholder="Chhatrapati Sambhaji Nagar"
+                                        maxLength={120}
+                                    />
+                                    <Input
+                                        name="cgpa"
+                                        label="CGPA"
+                                        value={form.cgpa}
+                                        onChange={(event) => setField('cgpa', event.target.value)}
+                                        placeholder="7.4"
+                                        maxLength={20}
+                                    />
+                                </div>
+
+                                {/* Profile picture upload */}
+                                <div className="mt-4 rounded-md border border-dashed border-surface-300 bg-surface-50 p-3">
+                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                                        <div className="flex-1">
                                             <Input
-                                                name="headline"
-                                                label="Headline"
-                                                value={form.headline}
-                                                onChange={(event) => setField('headline', event.target.value)}
-                                                placeholder="Frontend developer focused on React..."
-                                                maxLength={120}
-                                            />
-                                            <Input
-                                                name="city"
-                                                label="City"
-                                                value={form.city}
-                                                onChange={(event) => setField('city', event.target.value)}
-                                                placeholder="Chhatrapati Sambhaji Nagar"
-                                                maxLength={120}
-                                            />
-                                            <div className="flex flex-col gap-1.5">
-                                                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-surface-500">Current Year</label>
-                                                <select
-                                                    name="currentYear"
-                                                    value={form.currentYear}
-                                                    onChange={(event) => setField('currentYear', event.target.value)}
-                                                    className="form-input"
-                                                >
-                                                    <option value="">Select year</option>
-                                                    <option value="1st">1st Year</option>
-                                                    <option value="2nd">2nd Year</option>
-                                                    <option value="3rd">3rd Year</option>
-                                                    <option value="4th">4th Year</option>
-                                                    <option value="5th">5th Year</option>
-                                                    <option value="Graduate">Graduate</option>
-                                                </select>
-                                            </div>
-                                            <Input
-                                                name="cgpa"
-                                                label="CGPA"
-                                                value={form.cgpa}
-                                                onChange={(event) => setField('cgpa', event.target.value)}
-                                                placeholder="7.4"
-                                                maxLength={20}
+                                                name="profilePictureFile"
+                                                label="Profile Picture"
+                                                type="file"
+                                                accept="image/jpeg,image/png,image/webp,image/gif"
+                                                onChange={handleProfileFileChange}
+                                                error={profileFileError ?? undefined}
                                             />
                                         </div>
-                                    </div>
-                                </div>
-                                <div className="rounded-2xl border border-dashed border-primary-200 bg-primary-50/40 p-4">
-                                    <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-                                        <Input
-                                            name="profilePictureFile"
-                                            label="Profile Picture"
-                                            type="file"
-                                            accept="image/jpeg,image/png,image/webp,image/gif"
-                                            onChange={handleProfileFileChange}
-                                            error={profileFileError ?? undefined}
-                                        />
                                         <Button
                                             type="button"
                                             variant="ghost"
+                                            size="sm"
                                             onClick={() => {
                                                 setField('profilePicture', '');
                                                 if (profilePreview) URL.revokeObjectURL(profilePreview);
@@ -668,11 +630,11 @@ export default function Profile() {
                                             }}
                                             disabled={!form.profilePicture && !profilePreview}
                                         >
-                                            Remove current photo
+                                            Remove photo
                                         </Button>
                                     </div>
-                                    <p className="mt-2 text-xs text-surface-500">
-                                        Accepted: JPG, PNG, WebP, GIF &middot; Max 8 MB &middot; Resized to 320&times;320 px
+                                    <p className="mt-1.5 text-xs text-surface-400">
+                                        JPG, PNG, WebP, GIF &middot; Max 8 MB
                                     </p>
                                 </div>
                             </div>
@@ -757,7 +719,7 @@ export default function Profile() {
                         >
                             <div className="space-y-4">
                                 {form.achievements.map((achievement, index) => (
-                                    <div key={`achievement-${index}`} className="rounded-2xl border border-surface-200 bg-surface-50/40 p-4">
+                                    <div key={`achievement-${index}`} className="rounded-md border border-surface-200 bg-surface-50 p-4">
                                         <div className="mb-4 flex justify-end">
                                             <button
                                                 type="button"
@@ -792,14 +754,20 @@ export default function Profile() {
                                             in your certificates bucket.
                                         </p>
                                         {achievement.certificateUrl ? (
-                                            <a
-                                                href={achievement.certificateUrl}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                className="mt-2 inline-flex text-sm font-medium text-primary-700 hover:text-primary-800"
-                                            >
-                                                View current certificate
-                                            </a>
+                                            <div className="mt-2">
+                                                <a
+                                                    href={achievement.certificateUrl}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    className="inline-flex text-sm font-medium text-primary-700 hover:text-primary-800"
+                                                >
+                                                    View current certificate
+                                                </a>
+                                                <InlineCertificateViewer
+                                                    url={achievement.certificateUrl}
+                                                    title={`${achievement.title || 'Achievement'} certificate`}
+                                                />
+                                            </div>
                                         ) : null}
                                         <div className="mt-4">
                                             <Textarea
@@ -836,7 +804,7 @@ export default function Profile() {
                         >
                             <div className="space-y-4">
                                 {form.education.map((education, index) => (
-                                    <div key={`education-${index}`} className="rounded-2xl border border-surface-200 bg-surface-50/40 p-4">
+                                    <div key={`education-${index}`} className="rounded-md border border-surface-200 bg-surface-50 p-4">
                                         <div className="mb-4 flex justify-end">
                                             <button
                                                 type="button"
@@ -904,7 +872,7 @@ export default function Profile() {
                         >
                             <div className="space-y-4">
                                 {form.experience.map((experience, index) => (
-                                    <div key={`experience-${index}`} className="rounded-2xl border border-surface-200 bg-surface-50/40 p-4">
+                                    <div key={`experience-${index}`} className="rounded-md border border-surface-200 bg-surface-50 p-4">
                                         <div className="mb-4 flex justify-end">
                                             <button
                                                 type="button"
@@ -937,14 +905,20 @@ export default function Profile() {
                                             Certificate supports both direct link and file upload.
                                         </p>
                                         {experience.certificateUrl ? (
-                                            <a
-                                                href={experience.certificateUrl}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                className="mt-2 inline-flex text-sm font-medium text-primary-700 hover:text-primary-800"
-                                            >
-                                                View current certificate
-                                            </a>
+                                            <div className="mt-2">
+                                                <a
+                                                    href={experience.certificateUrl}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    className="inline-flex text-sm font-medium text-primary-700 hover:text-primary-800"
+                                                >
+                                                    View current certificate
+                                                </a>
+                                                <InlineCertificateViewer
+                                                    url={experience.certificateUrl}
+                                                    title={`${experience.title || 'Experience'} certificate`}
+                                                />
+                                            </div>
                                         ) : null}
                                         <div className="mt-4">
                                             <Textarea label="Description" value={experience.description} onChange={(event) => updateItem('experience', index, 'description', event.target.value)} />
@@ -977,7 +951,7 @@ export default function Profile() {
                         >
                             <div className="space-y-4">
                                 {form.projects.map((project, index) => (
-                                    <div key={`project-${index}`} className="rounded-2xl border border-surface-200 bg-surface-50/40 p-4">
+                                    <div key={`project-${index}`} className="rounded-md border border-surface-200 bg-surface-50 p-4">
                                         <div className="mb-4 flex justify-end">
                                             <button
                                                 type="button"
@@ -992,17 +966,41 @@ export default function Profile() {
                                             <Input label="Title" value={project.title} onChange={(event) => updateItem('projects', index, 'title', event.target.value)} />
                                             <Input label="Project URL" value={project.projectUrl || ''} onChange={(event) => updateItem('projects', index, 'projectUrl', event.target.value)} />
                                             <Input label="Repository URL" value={project.repositoryUrl || ''} onChange={(event) => updateItem('projects', index, 'repositoryUrl', event.target.value)} />
-                                            <Input
-                                                label="Technologies"
-                                                value={project.technologiesUsed.join(', ')}
-                                                onChange={(event) => updateItem(
-                                                    'projects',
-                                                    index,
-                                                    'technologiesUsed',
-                                                    event.target.value.split(',').map((item) => item.trim()).filter(Boolean)
-                                                )}
-                                                placeholder="React, Next.js, Node.js"
-                                            />
+                                            <div className="col-span-full">
+                                                <label className="mb-1 block text-sm font-medium text-surface-700">Technologies</label>
+                                                <div className="flex gap-2">
+                                                    <input
+                                                        value={techInputs[index] || ''}
+                                                        onChange={(event) => setTechInputs((current) => ({ ...current, [index]: event.target.value }))}
+                                                        onKeyDown={(event) => {
+                                                            if (event.key === 'Enter') {
+                                                                event.preventDefault();
+                                                                addTech(index);
+                                                            }
+                                                        }}
+                                                        placeholder="Add a technology"
+                                                        className="form-input min-w-[160px] flex-1"
+                                                    />
+                                                    <Button type="button" variant="secondary" size="sm" onClick={() => addTech(index)}>
+                                                        <Plus size={16} />
+                                                        Add
+                                                    </Button>
+                                                </div>
+                                                {project.technologiesUsed.length > 0 ? (
+                                                    <div className="mt-2 flex flex-wrap gap-2">
+                                                        {project.technologiesUsed.map((tech) => (
+                                                            <button
+                                                                key={tech}
+                                                                type="button"
+                                                                onClick={() => removeTech(index, tech)}
+                                                                className="rounded-full bg-surface-100 px-3 py-1.5 text-sm font-medium text-surface-700 transition hover:bg-surface-200"
+                                                            >
+                                                                {tech} ×
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                ) : null}
+                                            </div>
                                         </div>
                                         <div className="mt-4">
                                             <Textarea label="Short Description" value={project.shortDescription} onChange={(event) => updateItem('projects', index, 'shortDescription', event.target.value)} />

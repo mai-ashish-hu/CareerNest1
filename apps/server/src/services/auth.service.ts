@@ -2,20 +2,15 @@ import { Client, Account, Query } from 'node-appwrite';
 import { users as appwriteUsers, databases } from '../config/appwrite';
 import { env } from '../config/env';
 import jwt from 'jsonwebtoken';
+import { v4 as uuidv4 } from 'uuid';
 import { AuthenticationError, ForbiddenError } from '../utils/errors';
 import { mapLabelsToRole } from '../utils/label-role';
 import type { Role } from '@careernest/shared';
 
 export class AuthService {
     private signToken(payload: { userId: string; email: string; name: string; role: Role; tenantId: string | null; companyId?: string | null; department?: string | null }) {
-        return jwt.sign(payload, env.JWT_SECRET, { expiresIn: '24h' });
-    }
-
-    private extractTagFromDefaultPassword(password: string): string | null {
-        const normalized = password.trim().toLowerCase();
-        if (!normalized.endsWith('@123')) return null;
-        const tag = normalized.slice(0, -4).trim();
-        return tag || null;
+        // Embed jti (JWT ID) for token revocation support
+        return jwt.sign({ ...payload, jti: uuidv4() }, env.JWT_SECRET, { expiresIn: '24h' });
     }
 
     private async normalizeTenantId(tenantId: string | null): Promise<string | null> {
@@ -63,9 +58,31 @@ export class AuthService {
         return trimmed;
     }
 
-    private async loginStudentViaTable(studentId: string, password: string) {
+    private async loginStudentViaAppwrite(studentId: string, password: string) {
         const normalizedInput = studentId.trim();
 
+        // Authenticate via Appwrite Auth (userId = PRN)
+        let appwriteUser;
+        try {
+            // Get the Appwrite Auth user to retrieve their email
+            appwriteUser = await appwriteUsers.get(normalizedInput);
+        } catch {
+            throw new AuthenticationError('Invalid student ID or password');
+        }
+
+        // Verify password by creating a temporary email+password session
+        const tempClient = new Client()
+            .setEndpoint(env.APPWRITE_ENDPOINT)
+            .setProject(env.APPWRITE_PROJECT_ID);
+        const tempAccount = new Account(tempClient);
+
+        try {
+            await tempAccount.createEmailPasswordSession(appwriteUser.email, password);
+        } catch {
+            throw new AuthenticationError('Invalid student ID or password');
+        }
+
+        // Fetch student profile document from DB
         let studentDoc: any = null;
         try {
             studentDoc = await databases.getDocument(
@@ -74,17 +91,7 @@ export class AuthService {
                 normalizedInput
             );
         } catch {
-            studentDoc = null;
-        }
-
-        if (!studentDoc) {
-            throw new AuthenticationError('Invalid student ID or password');
-        }
-
-        const storedPassword = studentDoc.password as string | undefined;
-
-        if (storedPassword !== password) {
-            throw new AuthenticationError('Invalid student ID or password');
+            throw new AuthenticationError('Student profile not found');
         }
 
         const tenantRef = this.extractTenantId(studentDoc.colleges) ?? studentDoc.tenantId ?? null;
@@ -92,8 +99,8 @@ export class AuthService {
 
         const token = this.signToken({
             userId: studentDoc.$id,
-            email: studentDoc.email || '',
-            name: studentDoc.name || studentId,
+            email: studentDoc.email || appwriteUser.email || '',
+            name: studentDoc.name || appwriteUser.name || studentId,
             role: 'student',
             tenantId,
             companyId: null,
@@ -192,7 +199,7 @@ export class AuthService {
             if (!normalizedStudentId) {
                 throw new AuthenticationError('Student ID is required');
             }
-            return this.loginStudentViaTable(normalizedStudentId, password);
+            return this.loginStudentViaAppwrite(normalizedStudentId, password);
         }
 
         if (!email) {
@@ -284,6 +291,37 @@ export class AuthService {
             return colleges;
         }
         return null;
+    }
+
+    /**
+     * Change password for a student (table-based auth) or Appwrite user.
+     */
+    async changePassword(userId: string, role: string, currentPassword: string, newPassword: string) {
+        let appwriteUser;
+        try {
+            appwriteUser = await appwriteUsers.get(userId);
+        } catch {
+            throw new AuthenticationError(role === 'student' ? 'Student record not found' : 'User not found');
+        }
+
+        const tempClient = new Client()
+            .setEndpoint(env.APPWRITE_ENDPOINT)
+            .setProject(env.APPWRITE_PROJECT_ID);
+        const tempAccount = new Account(tempClient);
+
+        try {
+            await tempAccount.createEmailPasswordSession(appwriteUser.email, currentPassword);
+        } catch {
+            throw new AuthenticationError('Current password is incorrect');
+        }
+
+        try {
+            await appwriteUsers.updatePassword(userId, newPassword);
+        } catch {
+            throw new AuthenticationError('Failed to update password');
+        }
+
+        return { message: 'Password changed successfully' };
     }
 
     /**

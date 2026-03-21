@@ -233,7 +233,7 @@ export default function AdminUsers() {
                                         >
                                             <td className="py-3 px-5">
                                                 <div className="flex items-center gap-3">
-                                                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white text-sm font-semibold">
+                                                    <div className="w-8 h-8 rounded-lg bg-primary-600 flex items-center justify-center text-white text-sm font-semibold">
                                                         {(user.name as string)?.charAt(0).toUpperCase()}
                                                     </div>
                                                     <span className="text-sm font-medium text-surface-800">
@@ -287,7 +287,7 @@ export default function AdminUsers() {
                                                         <MoreVertical size={16} />
                                                     </button>
                                                     {activeMenu === (user.$id as string) && (
-                                                        <div className="absolute right-0 top-full mt-1 w-44 bg-white rounded-xl shadow-lg border border-surface-200 py-2 z-50">
+                                                        <div className="absolute right-0 top-full mt-1 w-44 bg-white rounded-xl shadow-sm border border-surface-200 py-2 z-50">
                                                             {user.status !== 'active' && (
                                                                 <Form method="post">
                                                                     <input type="hidden" name="intent" value="updateStatus" />

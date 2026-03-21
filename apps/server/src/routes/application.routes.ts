@@ -14,6 +14,7 @@ router.use(authMiddleware, tenantMiddleware, requireTenantMatch);
 
 router.post('/', requireStudent, validate(createApplicationSchema), auditLog('APPLICATION_CREATE', 'application'), applicationController.create);
 router.get('/', requireAuthenticated, applicationController.list);
+router.get('/:id', requireAuthenticated, applicationController.getById);
 router.patch('/:id/stage', requireTPOOrCompany, validate(updateApplicationStageSchema), auditLog('STAGE_UPDATE', 'application'), applicationController.updateStage);
 
 export default router;

@@ -202,7 +202,7 @@ export default function AdminAnalytics() {
                         {bestCollege ? (
                             <div className="space-y-4">
                                 <div className="flex items-center gap-3">
-                                    <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center text-white font-bold text-lg">
+                                    <div className="w-12 h-12 rounded-lg bg-green-600 flex items-center justify-center text-white font-bold text-lg">
                                         {bestCollege.tenantName?.charAt(0).toUpperCase()}
                                     </div>
                                     <div>

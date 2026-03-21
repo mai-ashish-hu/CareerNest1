@@ -25,7 +25,7 @@ export type CompanyStatus = (typeof COMPANY_STATUS)[keyof typeof COMPANY_STATUS]
 
 export const DRIVE_STATUS = {
     DRAFT: 'draft',
-    ACTIVE: 'active',
+    OPEN: 'open',
     CLOSED: 'closed',
 } as const;
 

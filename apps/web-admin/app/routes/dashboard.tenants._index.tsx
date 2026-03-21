@@ -10,6 +10,7 @@ import {
     Shield,
     Trash2,
     UserPlus,
+    AlertTriangle,
 } from 'lucide-react';
 import { Button, Card, Modal } from '@careernest/ui';
 import type { MetaFunction, LoaderFunctionArgs, ActionFunctionArgs } from '@remix-run/node';
@@ -22,7 +23,7 @@ export const meta: MetaFunction = () => [{ title: 'Colleges - Super Admin - Care
 
 type TenantCreateActionResponse = {
     success: boolean;
-    intent?: 'create';
+    intent?: 'create' | 'delete';
     message?: string;
     error?: string;
 };
@@ -91,8 +92,8 @@ export async function action({ request }: ActionFunctionArgs) {
             address: formData.get('address') as string,
             city: formData.get('city') as string,
             state: formData.get('state') as string,
-            pincode: parseInt(formData.get('pincode') as string, 10),
-            phone: parseInt(formData.get('phone') as string, 10),
+            pincode: formData.get('pincode') as string,
+            phone: formData.get('phone') as string,
             email: formData.get('email') as string,
             website: formData.get('website') as string,
             establishedYear: parseInt(formData.get('establishedYear') as string, 10),
@@ -134,6 +135,20 @@ export async function action({ request }: ActionFunctionArgs) {
         }
     }
 
+    if (intent === 'delete') {
+        const tenantId = formData.get('tenantId') as string;
+        if (!tenantId) {
+            return json<TenantCreateActionResponse>({ success: false, intent: 'delete', error: 'College ID is required' }, { status: 400 });
+        }
+        try {
+            await api.tenants.delete(token, tenantId);
+            return json<TenantCreateActionResponse>({ success: true, intent: 'delete', message: 'College deleted successfully' });
+        } catch (error: unknown) {
+            const err = error as { message?: string };
+            return json<TenantCreateActionResponse>({ success: false, intent: 'delete', error: err.message || 'Failed to delete college' }, { status: 400 });
+        }
+    }
+
     return json<TenantCreateActionResponse>({
         success: false,
         error: 'Invalid action',
@@ -158,6 +173,7 @@ export default function AdminTenants() {
     const actionData = useActionData<typeof action>() as TenantCreateActionResponse | undefined;
     const [searchParams] = useSearchParams();
     const navigation = useNavigation();
+    const [deletingTenantId, setDeletingTenantId] = useState<string | null>(null);
 
     const isSubmitting = navigation.state === 'submitting';
     const isCreating = isSubmitting && navigation.formData?.get('intent') === 'create';
@@ -180,6 +196,9 @@ export default function AdminTenants() {
         if (actionData?.success && actionData.intent === 'create') {
             setShowCreateModal(false);
             resetWizard();
+        }
+        if (actionData?.success && actionData.intent === 'delete') {
+            setDeletingTenantId(null);
         }
     }, [actionData]);
 
@@ -279,13 +298,22 @@ export default function AdminTenants() {
                                                 : '-'}
                                         </td>
                                         <td className="px-6 py-4 text-right">
-                                            <Link
-                                                to={`/dashboard/tenants/${tenant.$id}`}
-                                                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                                            >
-                                                <Eye size={15} />
-                                                View
-                                            </Link>
+                                            <div className="flex items-center justify-end gap-2">
+                                                <Link
+                                                    to={`/dashboard/tenants/${tenant.$id}`}
+                                                    className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                                                >
+                                                    <Eye size={15} />
+                                                    View
+                                                </Link>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDeletingTenantId(tenant.$id as string)}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 transition-colors"
+                                                >
+                                                    <Trash2 size={15} />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -617,6 +645,59 @@ export default function AdminTenants() {
                         </div>
                     </div>
                 </Form>
+            </Modal>
+
+            {/* Delete Confirmation Modal */}
+            <Modal
+                isOpen={!!deletingTenantId}
+                onClose={() => setDeletingTenantId(null)}
+                title="Delete College"
+                size="sm"
+            >
+                <div className="space-y-4">
+                    <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                        <AlertTriangle size={20} className="mt-0.5 shrink-0 text-amber-600" />
+                        <div>
+                            <p className="text-sm font-medium text-amber-800">This action cannot be undone</p>
+                            <p className="mt-1 text-sm text-amber-700">
+                                Deleting{' '}
+                                <strong>
+                                    {(tenants.find((t: Record<string, unknown>) => t.$id === deletingTenantId) as Record<string, unknown> | undefined)?.collegeName as string || 'this college'}
+                                </strong>{' '}
+                                will permanently remove the college record. Associated data (students, drives, companies) may become orphaned.
+                            </p>
+                        </div>
+                    </div>
+
+                    <Form method="post">
+                        <input type="hidden" name="intent" value="delete" />
+                        <input type="hidden" name="tenantId" value={deletingTenantId || ''} />
+
+                        {actionData?.intent === 'delete' && actionData.error ? (
+                            <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                                {actionData.error}
+                            </div>
+                        ) : null}
+
+                        <div className="flex items-center justify-end gap-3">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => setDeletingTenantId(null)}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                className="bg-red-600 text-white hover:bg-red-700"
+                                isLoading={isSubmitting && navigation.formData?.get('intent') === 'delete'}
+                            >
+                                <Trash2 size={15} />
+                                Delete College
+                            </Button>
+                        </div>
+                    </Form>
+                </div>
             </Modal>
         </div>
     );

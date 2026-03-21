@@ -6,8 +6,11 @@ import type { SessionUser } from './auth.types';
  * Each portal (admin, college, student, company) MUST call this with a unique
  * portalId so that cookies are isolated per-portal on the same domain.
  */
-export function createAuthHelpers(portalId: string, options?: { maxAge?: number }) {
-    const SESSION_SECRET = process.env.SESSION_SECRET || 'careernest-session-secret-change-me';
+export function createAuthHelpers(portalId: string, options?: { maxAge?: number; allowedRoles?: string[] }) {
+    const SESSION_SECRET = process.env.SESSION_SECRET;
+    if (!SESSION_SECRET || !SESSION_SECRET.trim()) {
+        throw new Error('SESSION_SECRET must be configured for portal session cookies');
+    }
 
     const sessionStorage = createCookieSessionStorage({
         cookie: {
@@ -60,6 +63,12 @@ export function createAuthHelpers(portalId: string, options?: { maxAge?: number 
     async function requireUserSession(request: Request) {
         const { token, user } = await getUserSession(request);
         if (!token || !user) throw redirect('/login');
+
+        if (options?.allowedRoles && options.allowedRoles.length > 0) {
+            if (!options.allowedRoles.includes(user.role)) {
+                throw redirect('/login');
+            }
+        }
         return { token, user };
     }
 

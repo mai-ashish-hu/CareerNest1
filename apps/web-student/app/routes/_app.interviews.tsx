@@ -1,26 +1,27 @@
 import { Calendar, Video, Phone, MapPin, Clock, ExternalLink, CheckCircle2, XCircle, AlertCircle } from 'lucide-react';
-import { Card, EmptyState } from '@careernest/ui';
+import { EmptyState } from '@careernest/ui';
 import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
 import { json } from '@remix-run/node';
 import { useLoaderData, Link } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
 import { api } from '@careernest/lib';
-import { StudentPageHero } from '~/components/StudentPageHero';
 import type { Interview } from '@careernest/shared';
 
 export const meta: MetaFunction = () => [{ title: 'Interviews – Student – CareerNest' }];
 
+const IST_TIME_ZONE = 'Asia/Kolkata';
+
 const FORMAT_CONFIG = {
-    video_call: { Icon: Video,  label: 'Video Call',  color: 'text-blue-600 bg-blue-50 border-blue-200' },
-    in_person:  { Icon: MapPin, label: 'In Person',   color: 'text-green-600 bg-green-50 border-green-200' },
-    phone:      { Icon: Phone,  label: 'Phone',        color: 'text-purple-600 bg-purple-50 border-purple-200' },
+    video_call: { Icon: Video,  label: 'Video Call',  color: 'text-blue-600 bg-blue-50' },
+    in_person:  { Icon: MapPin, label: 'In Person',   color: 'text-green-600 bg-green-50' },
+    phone:      { Icon: Phone,  label: 'Phone',       color: 'text-purple-600 bg-purple-50' },
 } as const;
 
 const STATUS_CONFIG = {
-    scheduled:  { label: 'Scheduled',  color: 'text-blue-700 bg-blue-50 border-blue-200',   icon: AlertCircle },
-    ongoing:    { label: 'In Progress',color: 'text-green-700 bg-green-100 border-green-200', icon: AlertCircle },
-    completed:  { label: 'Completed',  color: 'text-gray-600 bg-gray-100 border-gray-200',   icon: CheckCircle2 },
-    cancelled:  { label: 'Cancelled',  color: 'text-red-600 bg-red-50 border-red-200',        icon: XCircle },
+    scheduled:  { label: 'Scheduled',  color: 'text-blue-700 bg-blue-50',   icon: AlertCircle },
+    ongoing:    { label: 'In Progress',color: 'text-green-700 bg-green-50', icon: AlertCircle },
+    completed:  { label: 'Completed',  color: 'text-surface-600 bg-surface-100',  icon: CheckCircle2 },
+    cancelled:  { label: 'Cancelled',  color: 'text-red-600 bg-red-50',     icon: XCircle },
 } as const;
 
 export async function loader({ request }: LoaderFunctionArgs) {
@@ -29,7 +30,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const interviewsRes = await api.interviews.list(token, 'limit=50').catch(() => ({ data: [], total: 0 })) as any;
     const interviews: Interview[] = (interviewsRes.data || []);
 
-    // Enrich with drive details
     const driveIds = [...new Set(interviews.map(i => i.driveId).filter(Boolean))];
     const driveMap = new Map<string, any>();
     await Promise.all(driveIds.map(async id => {
@@ -53,15 +53,18 @@ export async function loader({ request }: LoaderFunctionArgs) {
         };
     });
 
-    const upcoming = enriched.filter(i => i.status === 'scheduled' && new Date(i.scheduledAt) > new Date());
-    const past = enriched.filter(i => i.status !== 'scheduled' || new Date(i.scheduledAt) <= new Date());
+    const now = new Date();
+    const upcoming = enriched.filter(i => i.status === 'scheduled' && new Date(i.scheduledAt) > now);
+    const past = enriched.filter(i => i.status !== 'scheduled' || (i.status === 'scheduled' && new Date(i.scheduledAt) <= now));
 
     return json({ upcoming, past, total: enriched.length });
 }
 
-function InterviewCard({ interview }: { interview: Interview & { driveTitle: string; companyName: string } }) {
-    const formatCfg = FORMAT_CONFIG[interview.format] || FORMAT_CONFIG.video_call;
-    const statusCfg = STATUS_CONFIG[interview.status] || STATUS_CONFIG.scheduled;
+type EnrichedInterview = Interview & { driveTitle: string; companyName: string };
+
+function InterviewCard({ interview }: { interview: EnrichedInterview }) {
+    const formatCfg = FORMAT_CONFIG[interview.format as keyof typeof FORMAT_CONFIG] || FORMAT_CONFIG.video_call;
+    const statusCfg = STATUS_CONFIG[interview.status as keyof typeof STATUS_CONFIG] || STATUS_CONFIG.scheduled;
     const { Icon: FormatIcon } = formatCfg;
     const { icon: StatusIcon } = statusCfg;
 
@@ -69,62 +72,62 @@ function InterviewCard({ interview }: { interview: Interview & { driveTitle: str
     const isToday = scheduledDate.toDateString() === new Date().toDateString();
     const isTomorrow = scheduledDate.toDateString() === new Date(Date.now() + 86400000).toDateString();
 
-    const dateLabel = isToday ? 'Today' : isTomorrow ? 'Tomorrow' : scheduledDate.toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
-    const timeLabel = scheduledDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    const dateLabel = isToday ? 'Today' : isTomorrow ? 'Tomorrow' : scheduledDate.toLocaleDateString('en-IN', {
+        weekday: 'short', day: '2-digit', month: 'short', timeZone: IST_TIME_ZONE,
+    });
+    const timeLabel = scheduledDate.toLocaleTimeString('en-IN', {
+        hour: '2-digit', minute: '2-digit', timeZone: IST_TIME_ZONE,
+    });
 
     return (
-        <div className={`bg-white rounded-2xl border-2 p-5 transition-all
-            ${interview.status === 'scheduled' && isToday ? 'border-blue-300 shadow-blue-50 shadow-lg' : 'border-gray-200 hover:border-gray-300 hover:shadow-md'}`}>
+        <div className={`rounded-lg border bg-white p-4 ${
+            interview.status === 'scheduled' && isToday ? 'border-blue-200' : 'border-surface-200'
+        }`}>
             <div className="flex items-start justify-between gap-3 mb-3">
                 <div>
-                    <h3 className="font-semibold text-gray-900">{(interview as any).driveTitle}</h3>
-                    <p className="text-sm text-gray-500">{(interview as any).companyName}</p>
+                    <h3 className="text-sm font-semibold text-surface-900">{interview.driveTitle}</h3>
+                    <p className="text-xs text-surface-500">{interview.companyName}</p>
                 </div>
-                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border ${statusCfg.color}`}>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium ${statusCfg.color}`}>
                     <StatusIcon className="w-3 h-3" />
                     {statusCfg.label}
                 </span>
             </div>
 
-            <div className="space-y-2 text-sm">
-                <div className="flex items-center gap-2 text-gray-600">
-                    <Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                    <span className="font-medium">{dateLabel}</span>
-                    <span className="text-gray-400">at</span>
-                    <span className="font-medium">{timeLabel}</span>
+            <div className="space-y-1.5 text-sm">
+                <div className="flex items-center gap-2 text-surface-600">
+                    <Calendar className="w-3.5 h-3.5 text-surface-400" />
+                    <span>{dateLabel} at {timeLabel}</span>
                 </div>
-                <div className="flex items-center gap-2 text-gray-600">
-                    <Clock className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                    <span>{interview.durationMinutes || 60} minutes</span>
+                <div className="flex items-center gap-2 text-surface-600">
+                    <Clock className="w-3.5 h-3.5 text-surface-400" />
+                    <span>{interview.durationMinutes || 60} min</span>
                 </div>
-                <div className="flex items-center gap-2 text-gray-600">
-                    <FormatIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                <div className="flex items-center gap-2 text-surface-600">
+                    <FormatIcon className="w-3.5 h-3.5 text-surface-400" />
                     <span>{formatCfg.label}</span>
                 </div>
                 {interview.interviewerName && (
-                    <div className="flex items-center gap-2 text-gray-600">
-                        <span className="w-4 h-4 text-center text-xs">👤</span>
-                        <span>Interviewer: {interview.interviewerName}</span>
-                    </div>
+                    <p className="text-xs text-surface-500">Interviewer: {interview.interviewerName}</p>
                 )}
             </div>
 
             {interview.notes && (
-                <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl">
-                    <p className="text-xs text-amber-700 leading-relaxed">
+                <div className="mt-3 p-2.5 bg-amber-50 border border-amber-200 rounded-md">
+                    <p className="text-xs text-amber-700">
                         <strong>Note:</strong> {interview.notes}
                     </p>
                 </div>
             )}
 
             {interview.status === 'scheduled' && (
-                <div className="mt-4 flex items-center gap-2">
+                <div className="mt-3 flex items-center gap-2">
                     {interview.format === 'video_call' && interview.roomId && (
                         <a
                             href={`/interview/${interview.roomId}`}
-                            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 transition-colors"
+                            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors"
                         >
-                            <Video className="w-4 h-4" /> Join Interview
+                            <Video className="w-4 h-4" /> Join
                         </a>
                     )}
                     {interview.meetingLink && interview.format !== 'video_call' && (
@@ -132,7 +135,7 @@ function InterviewCard({ interview }: { interview: Interview & { driveTitle: str
                             href={interview.meetingLink}
                             target="_blank"
                             rel="noreferrer"
-                            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 transition-colors"
+                            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors"
                         >
                             <ExternalLink className="w-4 h-4" /> Join
                         </a>
@@ -142,7 +145,7 @@ function InterviewCard({ interview }: { interview: Interview & { driveTitle: str
                             href={interview.meetingLink}
                             target="_blank"
                             rel="noreferrer"
-                            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 transition-colors"
+                            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors"
                         >
                             <Video className="w-4 h-4" /> Join Meeting
                         </a>
@@ -151,8 +154,8 @@ function InterviewCard({ interview }: { interview: Interview & { driveTitle: str
             )}
 
             {interview.status === 'completed' && interview.result && interview.result !== 'pending' && (
-                <div className={`mt-3 px-3 py-2 rounded-xl text-sm font-medium ${interview.result === 'pass' ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>
-                    Result: {interview.result === 'pass' ? '✅ Passed' : '❌ Did not pass'}
+                <div className={`mt-3 px-3 py-2 rounded-md text-xs font-medium ${interview.result === 'pass' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+                    Result: {interview.result === 'pass' ? 'Passed' : 'Did not pass'}
                 </div>
             )}
         </div>
@@ -160,24 +163,21 @@ function InterviewCard({ interview }: { interview: Interview & { driveTitle: str
 }
 
 export default function StudentInterviewsPage() {
-    const { upcoming, past, total } = useLoaderData<typeof loader>();
+    const { upcoming, past, total } = useLoaderData<typeof loader>() as {
+        upcoming: EnrichedInterview[];
+        past: EnrichedInterview[];
+        total: number;
+    };
 
     return (
         <div className="space-y-6 animate-fade-in">
-            <StudentPageHero
-                tone="sky"
-                badge="Interview schedule"
-                title="My Interviews"
-                description={`${upcoming.length > 0 ? `${upcoming.length} upcoming interview${upcoming.length > 1 ? 's' : ''}` : 'No upcoming interviews'} · Stay prepared and be on time.`}
-            />
-
             {/* Upcoming */}
             {upcoming.length > 0 && (
                 <div>
-                    <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">Upcoming</h2>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <h2 className="text-xs font-medium text-surface-400 uppercase tracking-wider mb-3">Upcoming</h2>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         {upcoming.map(iv => (
-                            <InterviewCard key={iv.$id} interview={iv as any} />
+                            <InterviewCard key={iv.$id} interview={iv} />
                         ))}
                     </div>
                 </div>
@@ -186,24 +186,24 @@ export default function StudentInterviewsPage() {
             {/* Past */}
             {past.length > 0 && (
                 <div>
-                    <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">Past & Completed</h2>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <h2 className="text-xs font-medium text-surface-400 uppercase tracking-wider mb-3">Past</h2>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         {past.map(iv => (
-                            <InterviewCard key={iv.$id} interview={iv as any} />
+                            <InterviewCard key={iv.$id} interview={iv} />
                         ))}
                     </div>
                 </div>
             )}
 
             {total === 0 && (
-                <Card>
+                <div className="rounded-lg border border-surface-200 bg-white">
                     <EmptyState
-                        icon={<Video size={28} />}
-                        title="No interviews scheduled"
-                        description="When you get shortlisted and an interview is scheduled, it will appear here."
-                        action={<Link to="/applications" className="text-sm text-blue-600 hover:text-blue-700 font-medium">View Applications →</Link>}
+                        icon={<Video size={20} />}
+                        title="No interviews"
+                        description="Interviews will appear here when scheduled."
+                        action={<Link to="/applications" className="text-sm text-primary-600 hover:text-primary-700 font-medium">View Applications →</Link>}
                     />
-                </Card>
+                </div>
             )}
         </div>
     );

@@ -108,9 +108,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
             if (value) data[field] = value;
         }
         const pincode = formData.get('pincode') as string;
-        if (pincode) data.pincode = parseInt(pincode, 10);
+        if (pincode) data.pincode = pincode;
         const phone = formData.get('phone') as string;
-        if (phone) data.phone = parseInt(phone, 10);
+        if (phone) data.phone = phone;
         const year = formData.get('establishedYear') as string;
         if (year) data.establishedYear = parseInt(year, 10);
 
@@ -235,7 +235,7 @@ export default function TenantDetail() {
 
     return (
         <div className="space-y-6">
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="space-y-3">
                         <Link

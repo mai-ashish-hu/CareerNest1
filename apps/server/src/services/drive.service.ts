@@ -5,13 +5,6 @@ import { NotFoundError } from '../utils/errors';
 import { CreateDriveInput, UpdateDriveInput } from '@careernest/shared';
 import { companyService } from './company.service';
 
-/**
- * Simple in-memory cache for tenant→companyIds mapping.
- * Avoids fetching all companies on every drive list call.
- */
-const companyIdsCache = new Map<string, { ids: Set<string>; expiresAt: number }>();
-const COMPANY_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
-
 function extractLinkedCompanyId(companyRef: unknown): string | null {
     if (!companyRef) return null;
     if (Array.isArray(companyRef)) {
@@ -30,30 +23,23 @@ function extractLinkedCompanyId(companyRef: unknown): string | null {
     return null;
 }
 
-async function getTenantCompanyIds(tenantId: string): Promise<Set<string>> {
-    const cached = companyIdsCache.get(tenantId);
-    if (cached && Date.now() < cached.expiresAt) return cached.ids;
-
-    const result = await companyService.list(tenantId, 1, 500);
-    const ids = new Set(result.companies.map((c: any) => c.$id as string));
-    companyIdsCache.set(tenantId, { ids, expiresAt: Date.now() + COMPANY_CACHE_TTL });
-    return ids;
-}
-
 export class DriveService {
     private readonly databaseId = env.APPWRITE_DATABASE_ID;
     private readonly collectionId = env.COLLECTION_DRIVES;
 
     async create(tenantId: string, data: CreateDriveInput) {
-        await companyService.getById(data.companies, tenantId);
+        await companyService.getById(data.companies, null);
 
         const drive = await databases.createDocument(
             this.databaseId,
             this.collectionId,
             ID.unique(),
             {
+                tenantId,
+                colleges: tenantId,
                 companies: data.companies,
                 title: data.title,
+                status: data.status || 'open',
                 jobLevel: data.jobLevel,
                 jobType: data.jobType,
                 experience: data.experience,
@@ -79,12 +65,23 @@ export class DriveService {
             const drive = await databases.getDocument(this.databaseId, this.collectionId, driveId);
             const linkedCompanyId = extractLinkedCompanyId((drive as any).companies);
 
-            // If tenantId supplied, verify the linked company belongs to that tenant
-            if (tenantId && linkedCompanyId) {
-                try {
-                    await companyService.getById(linkedCompanyId, tenantId);
-                } catch {
-                    throw new NotFoundError('Drive');
+            // Verify the drive belongs to this tenant (colleges relationship or tenantId string)
+            if (tenantId) {
+                const colleges = (drive as any).colleges;
+                const directMatch =
+                    (drive as any).tenantId === tenantId ||
+                    (Array.isArray(colleges) && colleges.some((c: any) => (c.$id || c) === tenantId)) ||
+                    (colleges && (colleges.$id || colleges) === tenantId);
+
+                if (!directMatch) {
+                    // Fallback: verify via the linked company's tenant membership
+                    if (linkedCompanyId) {
+                        await companyService.getById(linkedCompanyId, tenantId).catch(() => {
+                            throw new NotFoundError('Drive');
+                        });
+                    } else {
+                        throw new NotFoundError('Drive');
+                    }
                 }
             }
 
@@ -99,44 +96,36 @@ export class DriveService {
     }
 
     async list(tenantId: string, page: number, limit: number, filters: { companyId?: string } = {}) {
-        // Get tenant's company IDs (cached)
-        const tenantCompanyIds = await getTenantCompanyIds(tenantId);
-
-        if (filters.companyId && !tenantCompanyIds.has(filters.companyId)) {
-            return { drives: [], total: 0 };
-        }
-
-        // Fetch drives
-        const result = await databases.listDocuments(this.databaseId, this.collectionId, [
-            Query.limit(500),
+        // Build base queries — pagination applied at the DB level (no in-memory slicing)
+        const base: string[] = [
+            Query.limit(limit),
+            Query.offset((page - 1) * limit),
             Query.orderDesc('$createdAt'),
-        ]);
-
-        // Keep only drives whose linked company belongs to this tenant
-        let drives = result.documents.filter((doc: any) => {
-            const companyRef = doc.companies;
-            if (!companyRef) return false;
-            if (Array.isArray(companyRef)) {
-                return companyRef.some((c: any) => tenantCompanyIds.has(c.$id || c));
-            }
-            return tenantCompanyIds.has(companyRef.$id || companyRef);
-        });
+        ];
 
         if (filters.companyId) {
-            drives = drives.filter((doc: any) => {
-                const companyRef = doc.companies;
-                if (Array.isArray(companyRef)) {
-                    return companyRef.some((c: any) => (c.$id || c) === filters.companyId);
-                }
-                return (companyRef?.$id || companyRef) === filters.companyId;
-            });
+            base.push(Query.equal('companies', filters.companyId));
         }
 
-        const total = drives.length;
-        const start = (page - 1) * limit;
-        const paged = drives.slice(start, start + limit);
+        // Primary: colleges relationship (canonical schema)
+        try {
+            const result = await databases.listDocuments(this.databaseId, this.collectionId, [
+                Query.equal('colleges', tenantId),
+                ...base,
+            ]);
+            return { drives: result.documents, total: result.total };
+        } catch { /* fall through */ }
 
-        return { drives: paged, total };
+        // Fallback: tenantId string field (legacy schema)
+        try {
+            const result = await databases.listDocuments(this.databaseId, this.collectionId, [
+                Query.equal('tenantId', tenantId),
+                ...base,
+            ]);
+            return { drives: result.documents, total: result.total };
+        } catch {
+            return { drives: [], total: 0 };
+        }
     }
 
     async listForCompany(tenantId: string, companyId: string, page: number, limit: number) {
@@ -148,6 +137,7 @@ export class DriveService {
 
         const updateData: Record<string, unknown> = {};
         if (data.title !== undefined) updateData.title = data.title;
+        if (data.status !== undefined) updateData.status = data.status;
         if (data.jobLevel !== undefined) updateData.jobLevel = data.jobLevel;
         if (data.jobType !== undefined) updateData.jobType = data.jobType;
         if (data.experience !== undefined) updateData.experience = data.experience;

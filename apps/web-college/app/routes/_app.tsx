@@ -6,7 +6,7 @@ import { requireUserSession, logout } from '~/auth.server';
 import { api } from '@careernest/lib';
 import { Sidebar } from '~/components/Sidebar';
 import { Header } from '~/components/Header';
-import { LayoutDashboard, Building2, Briefcase, Users, GraduationCap, Megaphone, BarChart3, Settings } from 'lucide-react';
+import { LayoutDashboard, Building2, Briefcase, Users, GraduationCap, Megaphone, BarChart3, Settings, MessageSquare } from 'lucide-react';
 
 const links = [
     { to: '/dashboard', label: 'Dashboard', icon: <LayoutDashboard size={20} /> },
@@ -14,6 +14,7 @@ const links = [
     { to: '/drives', label: 'Drives', icon: <Briefcase size={20} /> },
     { to: '/students', label: 'Students', icon: <Users size={20} /> },
     { to: '/courses', label: 'Courses', icon: <GraduationCap size={20} /> },
+    { to: '/campus-chat', label: 'Campus Chat', icon: <MessageSquare size={20} /> },
     { to: '/announcements', label: 'Announcements', icon: <Megaphone size={20} /> },
     { to: '/analytics', label: 'Analytics', icon: <BarChart3 size={20} /> },
     { to: '/settings', label: 'Settings', icon: <Settings size={20} /> },

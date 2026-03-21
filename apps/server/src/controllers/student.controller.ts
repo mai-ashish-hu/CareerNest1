@@ -4,17 +4,14 @@ import { studentProfileService } from '../services/student-profile.service';
 import { sendSuccess, sendCreated, sendPaginated } from '../utils/response';
 import { parsePagination } from '../utils/pagination';
 
-function sanitizeStudentDoc(student: any) {
-    if (!student || typeof student !== 'object') return student;
-    const { password, ...rest } = student;
-    return rest;
-}
+// Password is no longer stored in the students collection (handled by Appwrite Auth).
+// No sanitization needed — pass documents through directly.
 
 export class StudentController {
     async create(req: Request, res: Response, next: NextFunction) {
         try {
             const student = await studentService.create(req.tenantId!, req.body);
-            sendCreated(res, sanitizeStudentDoc(student));
+            sendCreated(res, student);
         } catch (error) {
             next(error);
         }
@@ -25,7 +22,6 @@ export class StudentController {
             const results = await studentService.bulkCreate(req.tenantId!, req.body.students);
             sendCreated(res, {
                 ...results,
-                success: (results.success || []).map((student: any) => sanitizeStudentDoc(student)),
             });
         } catch (error) {
             next(error);
@@ -35,7 +31,7 @@ export class StudentController {
     async getById(req: Request, res: Response, next: NextFunction) {
         try {
             const student = await studentService.getById(req.params.id, req.tenantId);
-            sendSuccess(res, sanitizeStudentDoc(student));
+            sendSuccess(res, student);
         } catch (error) {
             next(error);
         }
@@ -56,7 +52,7 @@ export class StudentController {
             const result = await studentService.list(req.tenantId!, page, limit, filters);
             sendPaginated(
                 res,
-                (result.students || []).map((student: any) => sanitizeStudentDoc(student)),
+                result.students || [],
                 result.total,
                 page,
                 limit
@@ -70,7 +66,7 @@ export class StudentController {
         try {
             const studentId = req.params.id;
             const student = await studentService.update(studentId, req.tenantId!, req.body);
-            sendSuccess(res, sanitizeStudentDoc(student));
+            sendSuccess(res, student);
         } catch (error) {
             next(error);
         }

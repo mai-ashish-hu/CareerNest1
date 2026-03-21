@@ -2,9 +2,12 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { AuthenticationError } from '../utils/errors';
+import { tokenBlocklist } from '../utils/token-blocklist';
+import { extractPortalSessionToken } from '../utils/portal-session';
 import type { Role } from '@careernest/shared';
 
 interface JWTPayload {
+    jti?: string;
     userId: string;
     email: string;
     name: string;
@@ -12,25 +15,34 @@ interface JWTPayload {
     tenantId?: string | null;
     companyId?: string | null;
     department?: string | null;
+    exp?: number;
 }
 
 /**
  * Auth middleware: Verifies the JWT from Authorization header and attaches user info.
+ * Also checks the token blocklist (Redis) to reject revoked tokens.
  */
 export async function authMiddleware(req: Request, _res: Response, next: NextFunction): Promise<void> {
     try {
         const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            throw new AuthenticationError('No token provided');
-        }
-
-        const token = authHeader.split(' ')[1];
+        const bearerToken = authHeader?.startsWith('Bearer ')
+            ? authHeader.slice('Bearer '.length).trim()
+            : '';
+        const sessionToken = bearerToken
+            ? null
+            : await extractPortalSessionToken(req.headers.cookie);
+        const token = bearerToken || sessionToken || '';
         if (!token) {
-            throw new AuthenticationError('Invalid token format');
+            throw new AuthenticationError('No token provided');
         }
 
         // Verify JWT signature and decode
         const decoded = jwt.verify(token, env.JWT_SECRET) as JWTPayload;
+
+        // Check revocation list (gracefully skipped when Redis is unavailable)
+        if (decoded.jti && await tokenBlocklist.isRevoked(decoded.jti)) {
+            throw new AuthenticationError('Token has been revoked');
+        }
 
         req.user = {
             $id: decoded.userId,
@@ -40,6 +52,12 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
             tenantId: decoded.tenantId,
             companyId: decoded.companyId,
             department: decoded.department ?? undefined,
+        };
+
+        // Attach raw token metadata for logout revocation
+        (req as Request & { tokenMeta?: { jti?: string; exp?: number } }).tokenMeta = {
+            jti: decoded.jti,
+            exp: decoded.exp,
         };
 
         next();
@@ -53,12 +71,12 @@ export async function authMiddleware(req: Request, _res: Response, next: NextFun
 }
 
 /**
- * Optional auth middleware: Doesn't throw if no token, just tries to attach user
+ * Optional auth middleware: Doesn't throw if no token, just tries to attach user.
  */
 export async function optionalAuthMiddleware(req: Request, _res: Response, next: NextFunction): Promise<void> {
     try {
         const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        if (!authHeader?.startsWith('Bearer ') && !req.headers.cookie) {
             return next();
         }
         await authMiddleware(req, _res, next);

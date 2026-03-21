@@ -59,7 +59,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 }
 
 const statusColors: Record<string, string> = {
-    active: 'bg-emerald-100 text-emerald-700',
+    open: 'bg-emerald-100 text-emerald-700',
     draft: 'bg-amber-100 text-amber-700',
     closed: 'bg-surface-100 text-surface-500',
 };
@@ -100,7 +100,7 @@ export default function AdminDrives() {
                         onChange={(e) => updateFilter('status', e.target.value)}
                     >
                         <option value="">All Status</option>
-                        <option value="active">Active</option>
+                        <option value="open">Open</option>
                         <option value="draft">Draft</option>
                         <option value="closed">Closed</option>
                     </select>

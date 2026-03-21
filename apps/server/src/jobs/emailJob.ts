@@ -16,7 +16,6 @@ interface CredentialEmailData {
     tempPassword: string;
 }
 
-// Register email job handlers
 export function registerEmailJobs(): void {
     jobQueue.register('send-stage-update-email', async (data: unknown) => {
         const { studentEmail, studentName, driveName, companyName, newStage } = data as StageUpdateEmailData;

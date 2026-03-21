@@ -1,6 +1,6 @@
 import { databases, users as appwriteUsers } from '../config/appwrite';
 import { env } from '../config/env';
-import { Query } from 'node-appwrite';
+import { ID, Query } from 'node-appwrite';
 import { mapLabelsToRole } from '../utils/label-role';
 
 /** Safely count documents in a collection; returns 0 if the collection doesn't exist yet. */
@@ -32,7 +32,7 @@ export class AdminService {
             ]);
 
         const [activeDrives, placedStudents] = await Promise.all([
-            safeCount(this.db, env.COLLECTION_DRIVES, [Query.equal('status', 'active'), Query.limit(1)]),
+            safeCount(this.db, env.COLLECTION_DRIVES, [Query.equal('status', 'open'), Query.limit(1)]),
             safeCount(this.db, env.COLLECTION_STUDENTS, [Query.equal('isPlaced', true), Query.limit(1)]),
         ]);
 
@@ -200,13 +200,13 @@ export class AdminService {
                     const [totalStudents, totalCompanies, totalDrives, totalPlacements] =
                         await Promise.all([
                             safeCount(this.db, env.COLLECTION_STUDENTS, [
-                                Query.equal('tenantId', tenant.$id), Query.limit(1),
+                                Query.equal('colleges', tenant.$id), Query.limit(1),
                             ]),
                             safeCount(this.db, env.COLLECTION_COMPANIES, [
-                                Query.equal('tenantId', tenant.$id), Query.limit(1),
+                                Query.equal('colleges', tenant.$id), Query.limit(1),
                             ]),
                             safeCount(this.db, env.COLLECTION_DRIVES, [
-                                Query.equal('tenantId', tenant.$id), Query.limit(1),
+                                Query.equal('colleges', tenant.$id), Query.limit(1),
                             ]),
                             safeCount(this.db, env.COLLECTION_PLACEMENT_RECORDS, [
                                 Query.equal('tenantId', tenant.$id), Query.limit(1),
@@ -253,8 +253,6 @@ export class AdminService {
         role: string;
         tenantId?: string;
     }) {
-        const { ID } = await import('node-appwrite');
-
         // Create the Auth user
         const newUser = await appwriteUsers.create(
             ID.unique(),
@@ -284,24 +282,33 @@ export class AdminService {
         const isCollegeRole = data.role === 'tpo' || data.role === 'tpo_assistant' || data.role === 'admin';
         if (data.tenantId && isCollegeRole) {
             const tenantId = data.tenantId.trim();
-            // Many-to-one relationship: colleges field expects a single document ID string.
-            const userDocPayloads: Array<Record<string, unknown>> = [
-                { name: data.name, email: data.email, colleges: tenantId, tenantId },
-                { name: data.name, email: data.email, colleges: tenantId },
-                { name: data.name, email: data.email, tenantId },
-                { name: data.name, email: data.email },
-            ];
-            for (const payload of userDocPayloads) {
-                try {
+            const payload: Record<string, unknown> = {
+                name: data.name,
+                email: data.email,
+                colleges: tenantId,
+            };
+
+            try {
+                await databases.createDocument(
+                    env.APPWRITE_DATABASE_ID,
+                    env.COLLECTION_ADMINS,
+                    ID.unique(),
+                    payload,
+                );
+            } catch (error: any) {
+                // If 'colleges' relationship not available, fall back to tenantId string
+                const message = error?.response?.message || error?.message || '';
+                if (message.includes('Unknown attribute')) {
+                    payload.tenantId = tenantId;
+                    delete payload.colleges;
                     await databases.createDocument(
                         env.APPWRITE_DATABASE_ID,
                         env.COLLECTION_ADMINS,
                         ID.unique(),
                         payload,
                     );
-                    break;
-                } catch {
-                    // Try next payload variant
+                } else {
+                    throw error;
                 }
             }
         }

@@ -15,13 +15,13 @@ export function EmptyState({
     className?: string;
 }) {
     return (
-        <div className={cn('flex flex-col items-center justify-center py-16 px-6 text-center', className)}>
-            <div className="w-16 h-16 rounded-2xl bg-surface-100 flex items-center justify-center text-surface-400 mb-4">
+        <div className={cn('flex flex-col items-center justify-center py-12 px-6 text-center', className)}>
+            <div className="text-surface-300 mb-3">
                 {icon}
             </div>
-            <h3 className="text-lg font-semibold text-surface-700 mb-1">{title}</h3>
-            {description && <p className="text-sm text-surface-400 max-w-sm mb-6">{description}</p>}
-            {action && <div>{action}</div>}
+            <p className="text-sm font-medium text-surface-700 mb-1">{title}</p>
+            {description && <p className="text-sm text-surface-400 max-w-xs">{description}</p>}
+            {action && <div className="mt-4">{action}</div>}
         </div>
     );
 }

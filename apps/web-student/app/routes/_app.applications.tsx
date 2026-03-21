@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { FileText, CheckCircle2, Clock, XCircle, Calendar, Briefcase, Video, MapPin, Phone } from 'lucide-react';
-import { Card, Badge, EmptyState, Avatar, Tabs, ProgressSteps } from '@careernest/ui';
+import { Badge, EmptyState, Tabs, ProgressSteps } from '@careernest/ui';
 import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
 import { json } from '@remix-run/node';
 import { useLoaderData, Link } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
 import { api } from '@careernest/lib';
-import { StudentMetricCard, StudentMetricGrid, StudentPageHero } from '~/components/StudentPageHero';
+import { MetricCard, MetricGrid } from '~/components/StudentPageHero';
 
 export const meta: MetaFunction = () => [{ title: 'Applications – Student – CareerNest' }];
 
@@ -40,12 +40,12 @@ const applicationStages = [
 
 const stageLabels: Record<string, string> = {
     applied: 'Applied', under_review: 'Under Review', shortlisted: 'Shortlisted',
-    interview_scheduled: 'Interview Scheduled', selected: 'Selected', rejected: 'Rejected',
+    interview_scheduled: 'Interview', selected: 'Selected', rejected: 'Rejected',
 };
 const stageColors: Record<string, string> = {
-    applied: 'bg-blue-100 text-blue-700', under_review: 'bg-amber-100 text-amber-700',
-    shortlisted: 'bg-cyan-100 text-cyan-700', interview_scheduled: 'bg-purple-100 text-purple-700',
-    selected: 'bg-emerald-100 text-emerald-700', rejected: 'bg-rose-100 text-rose-700',
+    applied: 'bg-blue-50 text-blue-700', under_review: 'bg-amber-50 text-amber-700',
+    shortlisted: 'bg-cyan-50 text-cyan-700', interview_scheduled: 'bg-purple-50 text-purple-700',
+    selected: 'bg-green-50 text-green-700', rejected: 'bg-red-50 text-red-700',
 };
 
 const formatIcon: Record<string, React.ReactNode> = {
@@ -54,18 +54,32 @@ const formatIcon: Record<string, React.ReactNode> = {
     phone: <Phone size={13} />,
 };
 
+function getInterviewDisplayState(interview?: InterviewInfo) {
+    if (!interview) return 'none' as const;
+    if (interview.status === 'cancelled') return 'cancelled' as const;
+    if (interview.status === 'completed') return 'completed' as const;
+
+    const scheduledAtMs = interview.scheduledAt ? new Date(interview.scheduledAt).getTime() : 0;
+    const durationMs = Math.max(interview.durationMinutes || 0, 0) * 60 * 1000;
+    const endedAtMs = scheduledAtMs + durationMs;
+
+    if (scheduledAtMs && endedAtMs <= Date.now()) {
+        return 'completed' as const;
+    }
+
+    return 'upcoming' as const;
+}
+
 export async function loader({ request }: LoaderFunctionArgs) {
     const { token, user } = await requireUserSession(request);
     const tenantId = user.tenantId;
 
-    // Fetch student's own applications, drives, and interviews in parallel
     const [appsRes, drivesRes, interviewsRes] = await Promise.all([
         api.applications.list(token, 'limit=100').catch(() => ({ data: [], total: 0 })) as Promise<{ data: any[]; total: number }>,
         api.drives.list(token, `${tenantId ? `tenantId=${tenantId}&` : ''}limit=500`).catch(() => ({ data: [] })) as Promise<{ data: any[] }>,
         api.interviews.list(token, 'limit=100').catch(() => ({ data: [] })) as Promise<{ data: any[] }>,
     ]);
 
-    // Build a map of drive details
     const driveMap = new Map<string, { title: string; company: string }>();
     for (const d of (drivesRes.data || [])) {
         const companyRef = d.companies;
@@ -75,7 +89,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
         driveMap.set(d.$id, { title: d.title || '', company: companyName });
     }
 
-    // Build a map of applicationId -> interview
     const interviewMap = new Map<string, InterviewInfo>();
     for (const iv of (interviewsRes.data || [])) {
         if (!iv.applicationId) continue;
@@ -128,157 +141,96 @@ export default function Applications() {
 
     return (
         <div className="space-y-6 animate-fade-in">
-            <StudentPageHero
-                tone="amber"
-                badge="Application tracker"
-                title="Every application stage in one timeline"
-                description="Filter by progress, see where you are stuck, and know which opportunities are still alive without jumping between pages."
-                aside={
-                    <div className="space-y-4">
-                        <div>
-                            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">
-                                Current status
-                            </p>
-                            <p className="mt-2 text-2xl font-bold text-white">
-                                {activeCount > 0 ? `${activeCount} active` : 'No active pipelines'}
-                            </p>
-                            <p className="mt-2 text-sm leading-6 text-white/75">
-                                {activeCount > 0
-                                    ? 'Keep an eye on review and interview stages so nothing goes stale.'
-                                    : 'Apply to new drives to start filling your pipeline.'}
-                            </p>
-                        </div>
+            {/* Metrics */}
+            <MetricGrid>
+                <MetricCard label="Total" value={applications.length} icon={<FileText size={18} />} />
+                <MetricCard label="In Progress" value={activeCount} icon={<Clock size={18} />} />
+                <MetricCard label="Selected" value={selectedCount} icon={<CheckCircle2 size={18} />} />
+                <MetricCard label="Rejected" value={rejectedCount} icon={<XCircle size={18} />} />
+            </MetricGrid>
 
-                        <div className="rounded-[1.5rem] border border-white/10 bg-white/10 p-4">
-                            <div className="flex items-center justify-between text-sm text-white/75">
-                                <span>Selected</span>
-                                <span className="text-lg font-bold text-white">{selectedCount}</span>
-                            </div>
-                            <div className="mt-3 flex items-center justify-between text-sm text-white/75">
-                                <span>Rejected</span>
-                                <span className="font-semibold text-white">{rejectedCount}</span>
-                            </div>
-                        </div>
-                    </div>
-                }
-            />
+            {/* Tabs */}
+            <Tabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
 
-            <StudentMetricGrid>
-                <StudentMetricCard
-                    label="Total Applied"
-                    value={applications.length}
-                    hint="All applications you have submitted."
-                    icon={<FileText size={20} />}
-                    tone="sky"
-                />
-                <StudentMetricCard
-                    label="In Progress"
-                    value={activeCount}
-                    hint="Applications still moving through the funnel."
-                    icon={<Clock size={20} />}
-                    tone="amber"
-                />
-                <StudentMetricCard
-                    label="Selected"
-                    value={selectedCount}
-                    hint="Wins that made it through to the end."
-                    icon={<CheckCircle2 size={20} />}
-                    tone="emerald"
-                />
-                <StudentMetricCard
-                    label="Rejected"
-                    value={rejectedCount}
-                    hint="Completed loops you can learn from."
-                    icon={<XCircle size={20} />}
-                    tone="ink"
-                />
-            </StudentMetricGrid>
-
-            <Card className="student-filter-bar !p-2">
-                <Tabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
-            </Card>
-
-            {/* Application Cards */}
+            {/* Application List */}
             {filtered.length > 0 ? (
-                <div className="space-y-4">
+                <div className="space-y-3">
                     {filtered.map((app) => (
-                        <Card key={app.id} className="student-surface-card !p-0 overflow-hidden">
-                            <div className="p-5">
-                                <div className="flex items-center gap-4">
-                                    <Avatar name={app.company || app.driveTitle} size="md" />
-                                    <div className="flex-1 min-w-0">
-                                        <div className="flex items-center justify-between">
-                                            <div>
-                                                <h3 className="font-semibold text-surface-900">{app.driveTitle}</h3>
-                                                {app.company && <p className="text-sm text-surface-500">{app.company}</p>}
-                                            </div>
-                                            <Badge variant={stageColors[app.stage] || 'bg-surface-100 text-surface-600'}>
-                                                {stageLabels[app.stage] || app.stage}
-                                            </Badge>
-                                        </div>
-                                        <div className="flex items-center gap-4 mt-2 text-xs text-surface-400">
-                                            <span className="flex items-center gap-1">
-                                                <Calendar size={12} /> Applied {app.appliedAt ? new Date(app.appliedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '–'}
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <Clock size={12} /> Updated {app.updatedAt ? new Date(app.updatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '–'}
-                                            </span>
-                                        </div>
+                        <div key={app.id} className="rounded-lg border border-surface-200 bg-white overflow-hidden">
+                            <div className="p-4">
+                                <div className="flex items-center justify-between">
+                                    <div className="min-w-0">
+                                        <h3 className="text-sm font-semibold text-surface-900">{app.driveTitle}</h3>
+                                        {app.company && <p className="text-xs text-surface-500 mt-0.5">{app.company}</p>}
                                     </div>
+                                    <Badge variant={stageColors[app.stage] || 'bg-surface-100 text-surface-600'}>
+                                        {stageLabels[app.stage] || app.stage}
+                                    </Badge>
+                                </div>
+                                <div className="flex items-center gap-4 mt-2 text-xs text-surface-400">
+                                    <span className="flex items-center gap-1">
+                                        <Calendar size={11} /> Applied {app.appliedAt ? new Date(app.appliedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '–'}
+                                    </span>
+                                    <span className="flex items-center gap-1">
+                                        <Clock size={11} /> Updated {app.updatedAt ? new Date(app.updatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '–'}
+                                    </span>
                                 </div>
 
                                 {/* Interview Info */}
-                                {app.interview && app.interview.status !== 'cancelled' && (
-                                    <div className="mt-4 pt-4 border-t border-surface-100">
-                                        <div className="flex items-center justify-between bg-purple-50 rounded-xl px-4 py-3">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-2 rounded-lg bg-purple-100 text-purple-600">
-                                                    {formatIcon[app.interview.format] || <Calendar size={13} />}
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm font-medium text-purple-900">
-                                                        Interview {app.interview.format === 'video_call' ? '(Video Call)' : app.interview.format === 'phone' ? '(Phone)' : '(In Person)'}
-                                                    </p>
-                                                    <p className="text-xs text-purple-600">
-                                                        {app.interview.scheduledAt
-                                                            ? new Date(app.interview.scheduledAt).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
-                                                            + ' at ' + new Date(app.interview.scheduledAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-                                                            : 'Date TBD'}
-                                                        {' · '}{app.interview.durationMinutes} min
-                                                        {app.interview.interviewerName && ` · ${app.interview.interviewerName}`}
-                                                    </p>
-                                                </div>
+                                {app.interview && getInterviewDisplayState(app.interview) !== 'cancelled' && (
+                                    <div className="mt-3 flex items-center justify-between rounded-md bg-purple-50 px-3 py-2">
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-purple-600">
+                                                {formatIcon[app.interview.format] || <Calendar size={13} />}
+                                            </span>
+                                            <div>
+                                                <p className="text-xs font-medium text-purple-900">
+                                                    Interview {app.interview.format === 'video_call' ? '(Video)' : app.interview.format === 'phone' ? '(Phone)' : '(In Person)'}
+                                                </p>
+                                                <p className="text-xs text-purple-600">
+                                                    {app.interview.scheduledAt
+                                                        ? new Date(app.interview.scheduledAt).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+                                                        + ' at ' + new Date(app.interview.scheduledAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+                                                        : 'Date TBD'}
+                                                    {' · '}{app.interview.durationMinutes} min
+                                                </p>
                                             </div>
-                                            {app.interview.format === 'video_call' && app.interview.roomId && (
+                                        </div>
+                                        {app.interview.format === 'video_call' && app.interview.roomId ? (
+                                            getInterviewDisplayState(app.interview) === 'completed' ? (
+                                                <span className="rounded-md bg-surface-200 px-3 py-1.5 text-xs font-medium text-surface-700">
+                                                    Interview Completed
+                                                </span>
+                                            ) : (
                                                 <Link
                                                     to={`/interview/${app.interview.roomId}`}
-                                                    className="px-4 py-2 bg-purple-600 text-white text-sm font-medium rounded-lg hover:bg-purple-700 transition-colors"
+                                                    className="rounded-md bg-purple-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-purple-700"
                                                 >
-                                                    Join
+                                                    Join Interview
                                                 </Link>
-                                            )}
-                                        </div>
+                                            )
+                                        ) : null}
                                     </div>
                                 )}
 
                                 {/* Progress Steps */}
                                 {app.stage !== 'rejected' && (
-                                    <div className="mt-4 pt-4 border-t border-surface-100">
+                                    <div className="mt-4 pt-3 border-t border-surface-100">
                                         <ProgressSteps steps={applicationStages} currentStep={app.stage} />
                                     </div>
                                 )}
                             </div>
-                        </Card>
+                        </div>
                     ))}
                 </div>
             ) : (
-                <Card className="student-surface-card">
+                <div className="rounded-lg border border-surface-200 bg-white">
                     <EmptyState
-                        icon={<Briefcase size={28} />}
-                        title="No applications yet"
-                        description={activeTab === 'all' ? "You haven't applied to any placement drives yet. Browse drives to get started!" : "No applications in this category."}
+                        icon={<Briefcase size={20} />}
+                        title="No applications"
+                        description={activeTab === 'all' ? 'Browse drives to get started.' : 'No applications in this category.'}
                     />
-                </Card>
+                </div>
             )}
         </div>
     );

@@ -30,15 +30,7 @@ export function Sidebar({ sections }: { sections: SidebarSection[] }) {
     return (
         <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 flex-col border-r border-slate-200 bg-white">
             <div className="border-b border-slate-200 px-5 py-5">
-                <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-600 text-sm font-bold text-white">
-                        CN
-                    </div>
-                    <div>
-                        <h1 className="text-base font-semibold text-slate-900">CareerNest</h1>
-                        <p className="text-xs text-slate-500">Admin Panel</p>
-                    </div>
-                </div>
+                <img src="/logo.png" alt="CareerNest" className="h-8 w-auto" />
             </div>
 
             <nav className="flex-1 overflow-y-auto px-3 py-4">

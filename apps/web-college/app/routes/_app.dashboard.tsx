@@ -164,7 +164,7 @@ export default function CollegeDashboardIndex() {
                     <div className="space-y-3">
                         {recentDrives.map((drive: any) => (
                             <div key={drive.id} className="flex items-center gap-4 p-4 rounded-xl hover:bg-surface-50 transition-colors border border-surface-100">
-                                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white font-bold text-sm shrink-0">
+                                <div className="w-11 h-11 rounded-lg bg-primary-600 flex items-center justify-center text-white font-bold text-sm shrink-0">
                                     {drive.company.charAt(0).toUpperCase()}
                                 </div>
                                 <div className="flex-1 min-w-0">

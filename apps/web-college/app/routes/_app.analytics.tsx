@@ -162,7 +162,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
             .slice(0, 5);
     } else {
         driveConversion = (drivesRes.data || [])
-            .filter((d: any) => d.status === 'closed' || d.status === 'active')
+            .filter((d: any) => d.status === 'closed' || d.status === 'open')
             .map((d: any): DriveConversionStat => ({
                 company: d.companyName || '',
                 applied: d.applied ?? d.totalApplications ?? 0,

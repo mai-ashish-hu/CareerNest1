@@ -22,7 +22,7 @@ interface Student {
     department: string;
     departmentId: string;
     enrollmentYear: number;
-    phoneNumber: number;
+    phoneNumber: string;
     address: string;
 }
 
@@ -61,7 +61,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
             department: departmentName,
             departmentId,
             enrollmentYear: s.enrollmentYear ?? 0,
-            phoneNumber: s.phoneNumber ?? 0,
+            phoneNumber: String(s.phoneNumber ?? ''),
             address: s.address || '',
         };
     }) as Student[]).filter((s: Student) => {
@@ -90,7 +90,7 @@ export async function action({ request }: ActionFunctionArgs) {
             email: form.get('email') as string,
             department: form.get('department') as string,
             enrollmentYear: Number(form.get('enrollmentYear')),
-            phoneNumber: Number(form.get('phoneNumber')),
+            phoneNumber: String(form.get('phoneNumber') || ''),
             address: form.get('address') as string,
         };
         try {
@@ -128,7 +128,7 @@ export async function action({ request }: ActionFunctionArgs) {
                     email: row['email'],
                     department: row['department'],
                     enrollmentYear: Number(row['enrollmentyear']),
-                    phoneNumber: Number(row['phonenumber']),
+                    phoneNumber: String(row['phonenumber'] || ''),
                     address: row['address'],
                 });
             }
@@ -232,7 +232,7 @@ export default function Students() {
             header: '',
             accessor: (row: Student) => (
                 <RemixLink
-                    to={`/students/${row.id}`}
+                    to={`/view-student/${row.id}`}
                     className="p-1.5 rounded-lg text-surface-400 hover:text-primary-600 hover:bg-primary-50 transition-colors inline-flex"
                     title="View Profile"
                 >
@@ -365,7 +365,7 @@ export default function Students() {
                                 </select>
                             </div>
                             <Input name="enrollmentYear" label="Enrollment Year" type="number" placeholder="e.g., 2023" required />
-                            <Input name="phoneNumber" label="Phone Number" type="number" placeholder="e.g., 9876543210" required />
+                            <Input name="phoneNumber" label="Phone Number" type="tel" placeholder="e.g., 9876543210" required />
                             <div className="col-span-2">
                                 <Input name="address" label="Address" placeholder="e.g., 123 Main St, City, State" required />
                             </div>

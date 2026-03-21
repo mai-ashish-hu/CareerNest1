@@ -87,57 +87,47 @@ export class CompanyService {
     }
 
     async getById(companyId: string, tenantId?: string | null) {
+        let company;
         try {
-            const company = await databases.getDocument(this.databaseId, this.collectionId, companyId);
-
-            if (tenantId && !this.belongsToTenant(company as any, tenantId)) {
-                throw new NotFoundError('Company');
-            }
-
-            return company;
+            company = await databases.getDocument(this.databaseId, this.collectionId, companyId);
         } catch {
             throw new NotFoundError('Company');
         }
+
+        if (tenantId && !this.belongsToTenant(company as any, tenantId)) {
+            throw new NotFoundError('Company');
+        }
+
+        return company;
     }
 
     async list(tenantId: string, page: number, limit: number, status?: string) {
-        // Try querying by tenantId field directly first (faster)
-        let companies: any[] = [];
-        let total = 0;
+        const base: string[] = [
+            Query.limit(limit),
+            Query.offset((page - 1) * limit),
+            Query.orderDesc('$createdAt'),
+        ];
+        if (status) base.push(Query.equal('status', status));
 
+        // Primary: colleges relationship (canonical schema)
         try {
-            const queries = [
-                Query.equal('tenantId', tenantId),
-                Query.limit(limit),
-                Query.offset((page - 1) * limit),
-                Query.orderDesc('$createdAt'),
-            ];
-            if (status) {
-                queries.push(Query.equal('status', status));
-            }
-
-            const result = await databases.listDocuments(this.databaseId, this.collectionId, queries);
-            companies = result.documents;
-            total = result.total;
-        } catch {
-            // tenantId attribute might not exist — fall back to fetching all + filtering
             const result = await databases.listDocuments(this.databaseId, this.collectionId, [
-                Query.limit(500),
-                Query.orderDesc('$createdAt'),
+                Query.equal('colleges', tenantId),
+                ...base,
             ]);
+            return { companies: result.documents, total: result.total };
+        } catch { /* fall through */ }
 
-            companies = result.documents.filter((doc: any) => {
-                if (!this.belongsToTenant(doc, tenantId)) {
-                    return false;
-                }
-                return status ? doc.status === status : true;
-            });
-            total = companies.length;
-            const start = (page - 1) * limit;
-            companies = companies.slice(start, start + limit);
+        // Fallback: tenantId string field (legacy schema)
+        try {
+            const result = await databases.listDocuments(this.databaseId, this.collectionId, [
+                Query.equal('tenantId', tenantId),
+                ...base,
+            ]);
+            return { companies: result.documents, total: result.total };
+        } catch {
+            return { companies: [], total: 0 };
         }
-
-        return { companies, total };
     }
 
     async update(companyId: string, tenantId: string, data: UpdateCompanyInput) {
@@ -151,6 +141,12 @@ export class CompanyService {
         if (data.status !== undefined) updateData.status = data.status;
 
         return await databases.updateDocument(this.databaseId, this.collectionId, companyId, updateData);
+    }
+
+    async delete(companyId: string, tenantId: string) {
+        await this.getById(companyId, tenantId); // Verify exists + tenant match
+        await databases.deleteDocument(this.databaseId, this.collectionId, companyId);
+        return { message: 'Company deleted successfully' };
     }
 }
 

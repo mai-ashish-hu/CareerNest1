@@ -5,7 +5,7 @@ import type { MetaFunction, LoaderFunctionArgs, ActionFunctionArgs } from '@remi
 import { json } from '@remix-run/node';
 import { useLoaderData, useActionData, useNavigation, Form } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
-import { StudentMetricCard, StudentMetricGrid, StudentPageHero } from '~/components/StudentPageHero';
+import { MetricCard, MetricGrid } from '~/components/StudentPageHero';
 
 export const meta: MetaFunction = () => [{ title: 'Settings – Student – CareerNest' }];
 
@@ -72,54 +72,16 @@ export default function Settings() {
 
     return (
         <div className="space-y-6 animate-fade-in">
-            <StudentPageHero
-                tone="sky"
-                badge="Account control"
-                title="Settings that stay simple and student-friendly"
-                description="Manage account access, password updates, privacy expectations, and notification preferences from one clear workspace."
-                aside={
-                    <div className="space-y-4">
-                        <div>
-                            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">
-                                Managed by college
-                            </p>
-                            <p className="mt-2 text-2xl font-bold text-white">Email locked</p>
-                            <p className="mt-2 text-sm leading-6 text-white/75">
-                                Your email is tied to your institution record, so only password and local preferences are editable here.
-                            </p>
-                        </div>
-                    </div>
-                }
-            />
-
-            <StudentMetricGrid className="xl:grid-cols-3">
-                <StudentMetricCard
-                    label="Account Email"
-                    value={email || 'Not available'}
-                    hint="Managed centrally by your college placement team."
-                    icon={<User size={20} />}
-                    tone="sky"
-                />
-                <StudentMetricCard
-                    label="Password"
-                    value="Protected"
-                    hint="Update it here whenever you need a security refresh."
-                    icon={<Shield size={20} />}
-                    tone="emerald"
-                />
-                <StudentMetricCard
-                    label="Preferences"
-                    value="Local"
-                    hint="Notification and privacy switches stay grouped here."
-                    icon={<Bell size={20} />}
-                    tone="ink"
-                />
-            </StudentMetricGrid>
+            <MetricGrid className="lg:grid-cols-3">
+                <MetricCard label="Email" value={email || 'Not set'} icon={<User size={18} />} />
+                <MetricCard label="Password" value="Protected" icon={<Shield size={18} />} />
+                <MetricCard label="Preferences" value="Local" icon={<Bell size={18} />} />
+            </MetricGrid>
 
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 sm:gap-6">
                 {/* Settings Nav */}
                 <div className="lg:col-span-1">
-                    <Card className="student-surface-card !p-2">
+                    <Card className="rounded-lg border border-surface-200 bg-white !p-2">
                         <nav className="flex lg:flex-col gap-1 overflow-x-auto">
                             {sections.map((section) => (
                                 <button
@@ -142,7 +104,7 @@ export default function Settings() {
                 {/* Content */}
                 <div className="lg:col-span-3">
                     {activeSection === 'account' && (
-                        <Card className="student-surface-card">
+                        <Card className="rounded-lg border border-surface-200 bg-white">
                             <h3 className="font-semibold text-surface-900 mb-6">Account Settings</h3>
 
                             {actionData?.success && (
@@ -255,7 +217,7 @@ function NotificationPreferences() {
     ];
 
     return (
-        <Card className="student-surface-card">
+        <Card className="rounded-lg border border-surface-200 bg-white">
             <h3 className="font-semibold text-surface-900 mb-2">Notification Preferences</h3>
             <p className="text-xs text-surface-400 mb-5 flex items-center gap-1.5">
                 <Info size={12} /> Preferences are stored locally on this device.
@@ -315,7 +277,7 @@ function PrivacyPreferences() {
     ];
 
     return (
-        <Card className="student-surface-card">
+        <Card className="rounded-lg border border-surface-200 bg-white">
             <h3 className="font-semibold text-surface-900 mb-2">Privacy Settings</h3>
             <p className="text-xs text-surface-400 mb-5 flex items-center gap-1.5">
                 <Info size={12} /> Preferences are stored locally on this device.

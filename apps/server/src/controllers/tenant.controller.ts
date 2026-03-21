@@ -41,6 +41,15 @@ export class TenantController {
         }
     }
 
+    async delete(req: Request, res: Response, next: NextFunction) {
+        try {
+            const result = await tenantService.delete(req.params.id);
+            sendSuccess(res, result);
+        } catch (error) {
+            next(error);
+        }
+    }
+
     async getTeamMembers(req: Request, res: Response, next: NextFunction) {
         try {
             const result = await tenantService.getTeamMembers(req.params.id);

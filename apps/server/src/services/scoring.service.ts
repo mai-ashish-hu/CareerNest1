@@ -7,24 +7,26 @@ export class ScoringService {
      * Check if a student is eligible for a drive based on eligibility rules.
      */
     checkEligibility(
-        student: { CGPA: number; backlogs: number; department: string | { $id?: string; departmentName?: string } },
+        student: { cgpa?: number | null; backlogs?: number | null; department: string | { $id?: string; departmentName?: string } },
         driveRules: { minCGPA: number; maxBacklogs: number; departments: string[] }
     ): EligibilityCheckResult {
         const failedDetails: { rule: string; required: unknown; actual: unknown }[] = [];
 
-        if (student.CGPA < driveRules.minCGPA) {
+        const studentCgpa = student.cgpa ?? 0;
+        if (studentCgpa < driveRules.minCGPA) {
             failedDetails.push({
                 rule: 'minCGPA',
                 required: driveRules.minCGPA,
-                actual: student.CGPA,
+                actual: studentCgpa,
             });
         }
 
-        if (student.backlogs > driveRules.maxBacklogs) {
+        const studentBacklogs = student.backlogs ?? 0;
+        if (studentBacklogs > driveRules.maxBacklogs) {
             failedDetails.push({
                 rule: 'maxBacklogs',
                 required: driveRules.maxBacklogs,
-                actual: student.backlogs,
+                actual: studentBacklogs,
             });
         }
 
@@ -72,7 +74,7 @@ export class ScoringService {
      * Enforce eligibility - throws if not eligible.
      */
     enforceEligibility(
-        student: { CGPA: number; backlogs: number; department: string },
+        student: { cgpa?: number | null; backlogs?: number | null; department: string },
         driveRules: { minCGPA: number; maxBacklogs: number; departments: string[] }
     ): void {
         const result = this.checkEligibility(student, driveRules);

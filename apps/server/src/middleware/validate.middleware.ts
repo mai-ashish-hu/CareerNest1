@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { ZodSchema, ZodError } from 'zod';
 import { ValidationError } from '../utils/errors';
+import { sanitizeObject } from '../utils/sanitize';
 
 /**
  * Validation middleware factory: Validates request body against a Zod schema.
@@ -20,8 +21,10 @@ export function validate(schema: ZodSchema) {
                 throw new ValidationError('Validation failed', errors);
             }
 
-            // Replace body with parsed (and potentially transformed) data
-            req.body = result.data;
+            // Replace body with parsed, sanitized data (XSS prevention)
+            req.body = typeof result.data === 'object' && result.data !== null
+                ? sanitizeObject(result.data)
+                : result.data;
             next();
         } catch (error) {
             next(error);

@@ -52,11 +52,15 @@ export const env = {
     COLLECTION_DRIVES: process.env.COLLECTION_DRIVES || 'drives',
     COLLECTION_APPLICATIONS: process.env.COLLECTION_APPLICATIONS || 'applications',
     COLLECTION_COURSES: process.env.COLLECTION_COURSES || 'courses',
+    COLLECTION_COURSE_SECTIONS: process.env.COLLECTION_COURSE_SECTIONS || 'course_sections',
     COLLECTION_DEPARTMENTS:
         process.env.COLLECTION_DEPARTMENTS
         || process.env.COLLECTION_DEPARTEMENTS
-        || 'departements',
+        || 'departments',
     COLLECTION_ANNOUNCEMENTS: process.env.COLLECTION_ANNOUNCEMENTS || 'announcements',
+    COLLECTION_APPLICATION_PROJECTS: process.env.COLLECTION_APPLICATION_PROJECTS || 'application_projects',
+    COLLECTION_APPLICATION_ACHIEVEMENTS: process.env.COLLECTION_APPLICATION_ACHIEVEMENTS || 'application_achievements',
+    COLLECTION_APPLICATION_EXPERIENCES: process.env.COLLECTION_APPLICATION_EXPERIENCES || 'application_experiences',
     COLLECTION_PLACEMENT_RECORDS: process.env.COLLECTION_PLACEMENT_RECORDS || 'placement_records',
     COLLECTION_AUDIT_LOGS: process.env.COLLECTION_AUDIT_LOGS || 'audit_logs',
     COLLECTION_CAMPUS_CHAT_CHANNELS:
@@ -65,8 +69,17 @@ export const env = {
         process.env.COLLECTION_CAMPUS_CHAT_MESSAGES || 'campus_chat_messages',
     COLLECTION_INTERVIEWS:
         process.env.COLLECTION_INTERVIEWS || 'interviews',
-    COLLECTION_INTERVIEW_SIGNALS:
-        process.env.COLLECTION_INTERVIEW_SIGNALS || 'interview_signals',
+    COLLECTION_STREAM_SESSIONS:
+        process.env.COLLECTION_STREAM_SESSIONS || 'stream_sessions',
+    COLLECTION_COURSE_CHAT_MESSAGES:
+        process.env.COLLECTION_COURSE_CHAT_MESSAGES || 'course_chat_messages',
+
+    // Agora (video/audio media)
+    AGORA_APP_ID: process.env.AGORA_APP_ID || '',
+    AGORA_APP_CERTIFICATE: process.env.AGORA_APP_CERTIFICATE || '',
+
+    // Ably (realtime signaling)
+    ABLY_API_KEY: process.env.ABLY_API_KEY || '',
 
     // Storage
     APPWRITE_BUCKET_RESUMES: process.env.APPWRITE_BUCKET_RESUMES || 'resumes',
@@ -84,16 +97,34 @@ export const env = {
     SMTP_PASS: process.env.SMTP_PASS || '',
     SMTP_FROM: process.env.SMTP_FROM || 'CareerNest <noreply@careernest.com>',
 
+    // Sessions
+    SESSION_SECRET: requiredEnv('SESSION_SECRET', process.env.SESSION_SECRET),
+
+    // Redis
+    REDIS_URL: process.env.REDIS_URL || 'redis://localhost:6379',
+    REDIS_KEY_PREFIX: process.env.REDIS_KEY_PREFIX || 'cn:',
+
+    // Affiliate
+    UDEMY_AFFILIATE_ID: process.env.UDEMY_AFFILIATE_ID || '',
+
     // Rate Limiting
     RATE_LIMIT_WINDOW_MS: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10),
     RATE_LIMIT_MAX_REQUESTS: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100', 10),
+    ENABLE_SERVER_CODE_EXECUTION: process.env.ENABLE_SERVER_CODE_EXECUTION === 'true',
 
-    // JWT
-    JWT_SECRET: process.env.JWT_SECRET || (() => {
-        if (!process.env.JWT_SECRET && (process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging')) {
-            throw new Error('JWT_SECRET environment variable is required in production');
+    // JWT — required in ALL environments, no fallback
+    JWT_SECRET: (() => {
+        const secret = process.env.JWT_SECRET;
+        if (!secret || secret.trim() === '') {
+            throw new Error(
+                'JWT_SECRET environment variable is required. ' +
+                'Set a strong random secret (min 32 chars) in your .env file.'
+            );
         }
-        return 'default-secret-change-me';
+        if (secret.length < 32 && ['production', 'staging'].includes(process.env.NODE_ENV || '')) {
+            throw new Error('JWT_SECRET must be at least 32 characters in production/staging.');
+        }
+        return secret;
     })(),
 } as const;
 
@@ -102,4 +133,5 @@ if (['production', 'staging'].includes(env.NODE_ENV)) {
     requiredEnv('APPWRITE_PROJECT_ID', env.APPWRITE_PROJECT_ID);
     requiredEnv('APPWRITE_API_KEY', env.APPWRITE_API_KEY);
     requiredEnv('JWT_SECRET', env.JWT_SECRET);
+    requiredEnv('SESSION_SECRET', env.SESSION_SECRET);
 }

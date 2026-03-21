@@ -28,6 +28,7 @@ function requireOwnTenant(req: Request, _res: Response, next: NextFunction): voi
 router.post('/', requireSuperAdmin, validate(createTenantSchema), auditLog('TENANT_CREATE', 'tenant'), tenantController.create);
 router.get('/', requireSuperAdmin, tenantController.list);
 router.patch('/:id', requireSuperAdmin, validate(updateTenantSchema), auditLog('TENANT_UPDATE', 'tenant'), tenantController.update);
+router.delete('/:id', requireSuperAdmin, auditLog('TENANT_DELETE', 'tenant'), tenantController.delete);
 
 // TPO can view their own tenant info & team
 router.get('/:id/departments', requireTPO, requireOwnTenant, tenantController.listDepartments);

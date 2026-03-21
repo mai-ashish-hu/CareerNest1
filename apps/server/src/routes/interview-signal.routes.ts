@@ -1,117 +1,98 @@
 import { Router } from 'express';
 import { databases } from '../config/appwrite';
 import { env } from '../config/env';
-import { ID, Query } from 'node-appwrite';
+import { Query } from 'node-appwrite';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { tenantMiddleware } from '../middleware/tenant.middleware';
 import { requireAuthenticated } from '../middleware/role.middleware';
 import { requireTenantMatch } from '../middleware/permission.middleware';
-import { sendSuccess, sendCreated } from '../utils/response';
-import { NotFoundError } from '../utils/errors';
+import { NotFoundError, AppError } from '../utils/errors';
+import { getInterviewSessionWindow } from '../utils/interview-session';
+import { generateAblyTokenRequest } from '../services/interview-signal.service';
 
 const router = Router();
 
 router.use(authMiddleware, tenantMiddleware, requireTenantMatch);
 
-/**
- * POST /interview-signal/:roomId
- * Send a WebRTC signal (offer, answer, candidate, join, leave) to the room.
- */
-router.post('/rooms/:roomId/signals', requireAuthenticated, async (req, res, next) => {
-    try {
-        const { roomId } = req.params;
-        const { type, targetId, data } = req.body;
+type SignalRequester = {
+    userId: string;
+    role: string;
+    tenantId?: string | null;
+    companyId?: string | null;
+};
 
-        // Verify the room exists in interviews
-        const rooms = await databases.listDocuments(
-            env.APPWRITE_DATABASE_ID,
-            env.COLLECTION_INTERVIEWS,
-            [Query.equal('roomId', roomId), Query.limit(1)],
-        );
+/** Resolve interview document from a roomId and verify access */
+async function resolveAndValidateRoom(roomId: string, requester: SignalRequester) {
+    const queries = [Query.equal('roomId', roomId), Query.limit(1)];
 
-        if (rooms.total === 0) {
+    if (requester.role === 'student') {
+        queries.push(Query.equal('studentId', requester.userId));
+    } else if (requester.role === 'company' && requester.companyId) {
+        queries.push(Query.equal('companyId', requester.companyId));
+    } else if (requester.tenantId) {
+        queries.push(Query.equal('tenantId', requester.tenantId));
+    }
+
+    const rooms = await databases.listDocuments(
+        env.APPWRITE_DATABASE_ID,
+        env.COLLECTION_INTERVIEWS,
+        queries,
+    );
+    if (rooms.total === 0) throw new NotFoundError('Interview room');
+
+    const interview = rooms.documents[0] as Record<string, unknown>;
+
+    if (requester.role === 'student' && interview.studentId !== requester.userId) {
+        throw new NotFoundError('Interview room');
+    }
+    if (requester.role === 'company') {
+        if (!requester.companyId || interview.companyId !== requester.companyId) {
             throw new NotFoundError('Interview room');
         }
-
-        const signal = await databases.createDocument(
-            env.APPWRITE_DATABASE_ID,
-            env.COLLECTION_INTERVIEW_SIGNALS,
-            ID.unique(),
-            {
-                roomId,
-                senderId: req.user!.$id,
-                senderName: req.user!.name || 'Participant',
-                type: type || 'signal',
-                targetId: targetId || null,
-                data: typeof data === 'string' ? data : JSON.stringify(data),
-                tenantId: req.tenantId,
-            }
-        );
-
-        sendCreated(res, signal);
-    } catch (error) {
-        next(error);
     }
-});
+    if (requester.role !== 'student' && requester.role !== 'company' && requester.role !== 'super_admin') {
+        if (!requester.tenantId || interview.tenantId !== requester.tenantId) {
+            throw new NotFoundError('Interview room');
+        }
+    }
+    if (interview.status === 'cancelled') {
+        throw new NotFoundError('Interview room');
+    }
+
+    const sessionWindow = getInterviewSessionWindow({
+        scheduledAt: interview.scheduledAt,
+        durationMinutes: interview.durationMinutes,
+    });
+    if (!sessionWindow.canJoin) {
+        throw new NotFoundError('Interview room');
+    }
+
+    return interview;
+}
 
 /**
- * GET /interview-signal/:roomId
- * Poll for signals since a given timestamp. Optionally filter by targetId.
- * Clients should call this every 1-2 seconds.
+ * GET /rooms/:roomId/ably-token
+ * Returns an Ably token request scoped to this interview's channel.
+ * The client uses this to connect to Ably without exposing the API key.
  */
-router.get('/rooms/:roomId/signals', requireAuthenticated, async (req, res, next) => {
+router.get('/rooms/:roomId/ably-token', requireAuthenticated, async (req, res, next) => {
     try {
-        const { roomId } = req.params;
-        const since = req.query.since as string;
-        const limit = Math.min(parseInt(req.query.limit as string || '50'), 100);
-
-        const queries = [
-            Query.equal('roomId', roomId),
-            Query.equal('tenantId', req.tenantId!),
-            Query.limit(limit),
-            Query.orderAsc('$createdAt'),
-        ];
-
-        if (since) {
-            queries.push(Query.greaterThan('$createdAt', since));
+        if (!env.ABLY_API_KEY) {
+            throw new AppError(503, 'ABLY_NOT_CONFIGURED', 'Realtime signaling is not configured');
         }
 
-        const result = await databases.listDocuments(
-            env.APPWRITE_DATABASE_ID,
-            env.COLLECTION_INTERVIEW_SIGNALS,
-            queries,
-        );
-
-        sendSuccess(res, {
-            signals: result.documents,
-            total: result.total,
-            serverTime: new Date().toISOString(),
-        });
-    } catch (error) {
-        next(error);
-    }
-});
-
-/**
- * DELETE /interview-signal/rooms/:roomId
- * Clean up all signals for a room (called when all participants leave).
- */
-router.delete('/rooms/:roomId', requireAuthenticated, async (req, res, next) => {
-    try {
         const { roomId } = req.params;
-        const result = await databases.listDocuments(
-            env.APPWRITE_DATABASE_ID,
-            env.COLLECTION_INTERVIEW_SIGNALS,
-            [Query.equal('roomId', roomId), Query.limit(500)],
-        );
+        const requester: SignalRequester = {
+            userId: req.user!.$id,
+            role: req.user!.role,
+            tenantId: req.tenantId,
+            companyId: req.user!.companyId,
+        };
 
-        await Promise.allSettled(
-            result.documents.map(doc =>
-                databases.deleteDocument(env.APPWRITE_DATABASE_ID, env.COLLECTION_INTERVIEW_SIGNALS, doc.$id)
-            )
-        );
+        await resolveAndValidateRoom(roomId, requester);
 
-        sendSuccess(res, { deleted: result.documents.length });
+        const tokenRequest = await generateAblyTokenRequest(roomId, req.user!.$id);
+        res.status(200).json(tokenRequest);
     } catch (error) {
         next(error);
     }

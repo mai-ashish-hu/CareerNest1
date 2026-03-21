@@ -19,12 +19,12 @@ export function Avatar({
     };
 
     const colors = [
-        'from-primary-500 to-indigo-600',
-        'from-emerald-500 to-teal-600',
-        'from-amber-500 to-orange-600',
-        'from-rose-500 to-pink-600',
-        'from-cyan-500 to-blue-600',
-        'from-purple-500 to-violet-600',
+        'bg-primary-600',
+        'bg-teal-600',
+        'bg-orange-600',
+        'bg-rose-600',
+        'bg-blue-600',
+        'bg-violet-600',
     ];
 
     const colorIndex = name.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) % colors.length;
@@ -35,7 +35,7 @@ export function Avatar({
             <img
                 src={src}
                 alt={name}
-                className={cn('rounded-xl object-cover', sizes[size], className)}
+                className={cn('rounded-lg object-cover', sizes[size], className)}
             />
         );
     }
@@ -43,7 +43,7 @@ export function Avatar({
     return (
         <div
             className={cn(
-                'rounded-xl bg-gradient-to-br flex items-center justify-center font-semibold text-white',
+                'rounded-lg flex items-center justify-center font-semibold text-white',
                 sizes[size],
                 colors[colorIndex],
                 className

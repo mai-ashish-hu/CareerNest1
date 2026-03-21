@@ -7,6 +7,8 @@ import { ForbiddenError } from '../utils/errors';
 import { databases } from '../config/appwrite';
 import { env } from '../config/env';
 import { Query } from 'node-appwrite';
+import { jobQueue } from '../jobs/queue';
+import { signStorageProxyUrlForTenant } from '../utils/media-access';
 
 export class DriveController {
     async create(req: Request, res: Response, next: NextFunction) {
@@ -84,6 +86,12 @@ export class DriveController {
             }
 
             await driveService.delete(req.params.id, req.tenantId!, companyId);
+
+            // Cascade: delete all applications linked to this drive via background job
+            jobQueue.add('cascade-delete', { target: 'drive', driveId: req.params.id }).catch(() => {
+                // Non-fatal: job may be processed in-memory if Redis is unavailable
+            });
+
             sendSuccess(res, { message: 'Drive deleted successfully' });
         } catch (error) {
             next(error);
@@ -107,6 +115,15 @@ export class DriveController {
 
             const { page, limit } = parsePagination(req);
 
+            let studentAllowlist: string[] | null = null;
+            if (req.user?.role === 'tpo_assistant' && req.user.department) {
+                studentAllowlist = await applicationService.getStudentIdsForDepartment(req.tenantId!, req.user.department);
+                if (!studentAllowlist || studentAllowlist.length === 0) {
+                    sendPaginated(res, [], 0, page, limit);
+                    return;
+                }
+            }
+
             const queries = [
                 Query.equal('tenantId', req.tenantId!),
                 Query.equal('driveId', req.params.id),
@@ -117,6 +134,10 @@ export class DriveController {
 
             if (req.query.stage) {
                 queries.push(Query.equal('stage', req.query.stage as string));
+            }
+
+            if (studentAllowlist) {
+                queries.push(Query.equal('studentId', studentAllowlist));
             }
 
             const appsResult = await databases.listDocuments(
@@ -136,7 +157,7 @@ export class DriveController {
                     const studentResults = await databases.listDocuments(
                         env.APPWRITE_DATABASE_ID,
                         env.COLLECTION_STUDENTS,
-                        [Query.equal('$id', studentIds), Query.limit(500)],
+                        [Query.equal('$id', studentIds), Query.limit(studentIds.length)],
                     );
                     for (const s of studentResults.documents) {
                         studentMap.set(s.$id, s);
@@ -150,7 +171,7 @@ export class DriveController {
                     const profileResults = await databases.listDocuments(
                         env.APPWRITE_DATABASE_ID,
                         env.COLLECTION_STUDENT_PROFILES,
-                        [Query.equal('studentId', studentIds), Query.limit(500)],
+                        [Query.equal('studentId', studentIds), Query.limit(studentIds.length)],
                     );
                     for (const p of profileResults.documents) {
                         const existing = studentMap.get(p.studentId as string) || {};
@@ -176,9 +197,9 @@ export class DriveController {
                         phoneNumber: student.phoneNumber || '',
                         enrollmentYear: student.enrollmentYear || null,
                         departmentName: student.departmentName || '',
-                        cgpa: profile.cgpa || student.cgpa || null,
-                        currentYear: profile.currentYear || student.currentYear || null,
-                        profilePicture: profile.profilePicture || '',
+                        cgpa: profile.cgpa || null,
+                        currentYear: student.currentYear || null,
+                        profilePicture: signStorageProxyUrlForTenant(profile.profilePicture || '', req.tenantId!),
                         headline: profile.headline || '',
                         isPlaced: student.isPlaced || false,
                     },

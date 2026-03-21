@@ -16,5 +16,6 @@ router.post('/', requireTPO, validate(createCompanySchema), auditLog('COMPANY_CR
 router.get('/', requireAuthenticated, companyController.list);
 router.get('/:id', requireAuthenticated, companyController.getById);
 router.patch('/:id', requireTPO, validate(updateCompanySchema), companyController.update);
+router.delete('/:id', requireTPO, auditLog('COMPANY_DELETE', 'company'), companyController.delete);
 
 export default router;

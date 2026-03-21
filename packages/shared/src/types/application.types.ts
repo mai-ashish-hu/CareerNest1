@@ -97,6 +97,55 @@ export interface CreateCourseInput {
     isPublished?: boolean;
 }
 
+export interface CourseSection {
+    $id: string;
+    courseId: string;
+    tenantId: string;
+    title: string;
+    description: string;
+    order: number;
+    duration: number;
+    videoFileId: string;
+    videoUrl?: string | null;
+    $createdAt: string;
+    $updatedAt: string;
+}
+
+export type StreamStatus = 'scheduled' | 'live' | 'ended';
+
+export interface StreamSession {
+    $id: string;
+    courseId: string;
+    tenantId: string;
+    hostUserId: string;
+    title: string;
+    status: StreamStatus;
+    scheduledAt: string;
+    startedAt: string | null;
+    endedAt: string | null;
+    recordingFileId: string | null;
+    enableChat: boolean;
+    chatChannelId: string | null;
+    roomName: string;
+    $createdAt: string;
+    $updatedAt: string;
+}
+
+export interface ChatMessage {
+    $id: string;
+    courseId: string;
+    tenantId: string;
+    senderId: string;
+    senderName: string;
+    message: string;
+    $createdAt: string;
+}
+
+export interface ContentLink {
+    title: string;
+    url: string;
+}
+
 export type InterviewFormat = 'video_call' | 'in_person' | 'phone';
 export type InterviewStatus = 'scheduled' | 'ongoing' | 'completed' | 'cancelled';
 export type InterviewResult = 'pending' | 'pass' | 'fail';

@@ -11,6 +11,34 @@ export class ApplicationService {
     private readonly databaseId = env.APPWRITE_DATABASE_ID;
     private readonly collectionId = env.COLLECTION_APPLICATIONS;
 
+    public async getStudentIdsForDepartment(tenantId: string, departmentId: string): Promise<string[]> {
+        if (!departmentId) return [];
+
+        // Query by canonical 'departments' relationship with tenant filter
+        try {
+            const result = await databases.listDocuments(this.databaseId, env.COLLECTION_STUDENTS, [
+                Query.equal('colleges', tenantId),
+                Query.equal('departments', departmentId),
+                Query.limit(200), // reasonable upper bound per department
+                Query.select(['$id']),
+            ]);
+            return result.documents.map((doc: any) => doc.$id as string);
+        } catch { /* fall through */ }
+
+        // Fallback: legacy 'departements' typo
+        try {
+            const result = await databases.listDocuments(this.databaseId, env.COLLECTION_STUDENTS, [
+                Query.equal('colleges', tenantId),
+                Query.equal('departements', departmentId),
+                Query.limit(200),
+                Query.select(['$id']),
+            ]);
+            return result.documents.map((doc: any) => doc.$id as string);
+        } catch {
+            return [];
+        }
+    }
+
     async create(tenantId: string, studentId: string, driveId: string, formData: Record<string, unknown> = {}) {
         // Check for duplicate application
         const existing = await databases.listDocuments(this.databaseId, this.collectionId, [
@@ -27,51 +55,14 @@ export class ApplicationService {
         // Get drive — driveService.getById verifies tenant ownership via company relationship
         const drive = await driveService.getById(driveId, tenantId);
 
-        // Check drive status (only block if status is explicitly non-active)
-        if (drive.status && drive.status !== 'active') {
+        // Check drive status (only block if status is explicitly non-open)
+        if (drive.status && drive.status !== 'open') {
             throw new ConflictError('This drive is not currently accepting applications');
         }
 
         // Check deadline
         if (new Date(drive.deadline as string) < new Date()) {
             throw new ConflictError('Application deadline has passed');
-        }
-
-        // Get student profile for eligibility check (studentId is the student document ID)
-        let student: any;
-        try {
-            student = await databases.getDocument(
-                this.databaseId,
-                env.COLLECTION_STUDENTS,
-                studentId
-            );
-        } catch {
-            throw new NotFoundError('Student profile');
-        }
-
-        // Construct eligibility rules from drive's direct fields (CGPA, Backlogs, department)
-        const eligibilityRules = {
-            minCGPA: (drive.CGPA as number) ?? 0,
-            maxBacklogs: (drive.Backlogs as number) ?? 10,
-            departments: Array.isArray(drive.department)
-                ? (drive.department as string[])
-                : (drive.department ? [drive.department as string] : []),
-        };
-
-        // Check eligibility only when rules are meaningful
-        if (eligibilityRules.departments.length > 0) {
-            const deptField = (student as any).departements || (student as any).departments || student.department;
-            const studentDept = typeof deptField === 'object' && deptField !== null
-                ? (deptField.$id || deptField.departmentName || '')
-                : String(deptField || '');
-            scoringService.enforceEligibility(
-                {
-                    CGPA: (student.CGPA as number) ?? 0,
-                    backlogs: (student.backlogs as number) ?? 0,
-                    department: studentDept,
-                },
-                eligibilityRules
-            );
         }
 
         // Create application
@@ -89,19 +80,81 @@ export class ApplicationService {
                 currentCity: (formData.currentCity as string) || '',
                 degree: (formData.degree as string) || '',
                 branch: (formData.branch as string) || '',
-                academicYear: (formData.academicYear as string) || '',
+                academicYear: formData.academicYear ? Number(formData.academicYear) : null,
                 graduationYear: formData.graduationYear ? Number(formData.graduationYear) : null,
-                cgpa: formData.cgpa != null ? Number(formData.cgpa) : null,
+                cgpa: (formData.cgpa as string) || null,
                 hasBacklogs: formData.hasBacklogs === true || formData.hasBacklogs === 'true',
                 backlogCount: formData.backlogCount ? Number(formData.backlogCount) : 0,
-                skills: (formData.skills as string) || null,
+                skills: Array.isArray(formData.skills) && (formData.skills as string[]).length > 0
+                    ? formData.skills
+                    : null,
                 coverLetter: (formData.coverLetter as string) || null,
                 resumeFileId: (formData.resumeFileId as string) || null,
                 agreedToTerms: true,
             }
         );
 
+        // Persist optional related sections (fire-and-forget; failures don't block the application)
+        this.createRelatedDocuments(application.$id, tenantId, formData).catch((err) =>
+            console.error('[ApplicationService] Failed to create related documents:', err)
+        );
+
         return application;
+    }
+
+    private async createRelatedDocuments(applicationId: string, tenantId: string, formData: Record<string, unknown>) {
+        const now = new Date().toISOString();
+        const tasks: Promise<unknown>[] = [];
+
+        const projects = Array.isArray(formData.projects) ? formData.projects as any[] : [];
+        for (const proj of projects) {
+            if (!proj.title) continue;
+            tasks.push(
+                databases.createDocument(this.databaseId, env.COLLECTION_APPLICATION_PROJECTS, ID.unique(), {
+                    applicationId,
+                    tenantId,
+                    title: proj.title || '',
+                    description: proj.description || '',
+                    technologies: proj.technologies || '',
+                    projectLink: proj.projectLink || '',
+                    createdAt: now,
+                })
+            );
+        }
+
+        const achievements = Array.isArray(formData.achievements) ? formData.achievements as any[] : [];
+        for (const ach of achievements) {
+            if (!ach.title) continue;
+            tasks.push(
+                databases.createDocument(this.databaseId, env.COLLECTION_APPLICATION_ACHIEVEMENTS, ID.unique(), {
+                    applicationId,
+                    tenantId,
+                    title: ach.title || '',
+                    description: ach.description || '',
+                    date: ach.date || '',
+                    createdAt: now,
+                })
+            );
+        }
+
+        const experiences = Array.isArray(formData.experiences) ? formData.experiences as any[] : [];
+        for (const exp of experiences) {
+            if (!exp.companyName || !exp.role) continue;
+            tasks.push(
+                databases.createDocument(this.databaseId, env.COLLECTION_APPLICATION_EXPERIENCES, ID.unique(), {
+                    applicationId,
+                    tenantId,
+                    companyName: exp.companyName || '',
+                    role: exp.role || '',
+                    description: exp.description || '',
+                    startDate: exp.startDate || '',
+                    endDate: exp.endDate || '',
+                    createdAt: now,
+                })
+            );
+        }
+
+        await Promise.allSettled(tasks);
     }
 
     async getById(applicationId: string, tenantId?: string | null) {
@@ -118,12 +171,49 @@ export class ApplicationService {
         }
     }
 
+    async getByIdWithDetails(applicationId: string, tenantId?: string | null) {
+        const application = await this.getById(applicationId, tenantId);
+
+        const [projectsRes, achievementsRes, experiencesRes] = await Promise.allSettled([
+            databases.listDocuments(this.databaseId, env.COLLECTION_APPLICATION_PROJECTS, [
+                Query.equal('applicationId', applicationId),
+                Query.limit(50),
+            ]),
+            databases.listDocuments(this.databaseId, env.COLLECTION_APPLICATION_ACHIEVEMENTS, [
+                Query.equal('applicationId', applicationId),
+                Query.limit(50),
+            ]),
+            databases.listDocuments(this.databaseId, env.COLLECTION_APPLICATION_EXPERIENCES, [
+                Query.equal('applicationId', applicationId),
+                Query.limit(50),
+            ]),
+        ]);
+
+        return {
+            ...application,
+            projects: projectsRes.status === 'fulfilled' ? projectsRes.value.documents : [],
+            achievements: achievementsRes.status === 'fulfilled' ? achievementsRes.value.documents : [],
+            experiences: experiencesRes.status === 'fulfilled' ? experiencesRes.value.documents : [],
+        };
+    }
+
     async list(
         tenantId: string,
         page: number,
         limit: number,
-        filters: { driveId?: string; studentId?: string; stage?: string } = {}
+        filters: { driveId?: string; studentId?: string; stage?: string; department?: string } = {}
     ) {
+        let allowedStudentIds: string[] | null = null;
+
+        if (filters.department) {
+            allowedStudentIds = await this.getStudentIdsForDepartment(tenantId, filters.department);
+
+            // No eligible students → return empty early
+            if (!allowedStudentIds || allowedStudentIds.length === 0) {
+                return { applications: [], total: 0 };
+            }
+        }
+
         const queries = [
             Query.equal('tenantId', tenantId),
             Query.limit(limit),
@@ -134,11 +224,39 @@ export class ApplicationService {
         if (filters.driveId) queries.push(Query.equal('driveId', filters.driveId));
         if (filters.studentId) queries.push(Query.equal('studentId', filters.studentId));
         if (filters.stage) queries.push(Query.equal('stage', filters.stage));
+        if (allowedStudentIds) queries.push(Query.equal('studentId', allowedStudentIds));
 
         const result = await databases.listDocuments(this.databaseId, this.collectionId, queries);
 
+        // Enrich each application with basic student info (name, email, departmentName)
+        const studentIds = [...new Set(
+            result.documents.map((doc: any) => doc.studentId as string).filter(Boolean)
+        )];
+
+        const studentMap = new Map<string, { name: string; email: string; departmentName: string }>();
+        if (studentIds.length > 0) {
+            // Fetch each student document individually — Appwrite $id filter is unreliable
+            await Promise.allSettled(
+                studentIds.map(async (sid) => {
+                    try {
+                        const s = await databases.getDocument(this.databaseId, env.COLLECTION_STUDENTS, sid);
+                        studentMap.set(sid, {
+                            name: (s as any).name || '',
+                            email: (s as any).email || '',
+                            departmentName: (s as any).departmentName || (s as any).departements?.name || '',
+                        });
+                    } catch { /* student doc not found — skip */ }
+                })
+            );
+        }
+
+        const enriched = result.documents.map((doc: any) => {
+            const student = studentMap.get(doc.studentId) || { name: '', email: '', departmentName: '' };
+            return { ...doc, studentName: student.name, studentEmail: student.email, studentDepartment: student.departmentName };
+        });
+
         return {
-            applications: result.documents,
+            applications: enriched,
             total: result.total,
         };
     }

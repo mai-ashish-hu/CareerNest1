@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -9,54 +9,40 @@
     }
 
     body {
-        font-family: 'Manrope', system-ui, -apple-system, sans-serif;
-        @apply min-h-screen bg-slate-100 text-slate-900 antialiased;
+        @apply min-h-screen bg-surface-25 text-surface-900 font-sans antialiased;
     }
 
-    h1,
-    h2,
-    h3,
+    h1 {
+        @apply text-2xl font-semibold tracking-tight text-surface-900;
+    }
+
+    h2 {
+        @apply text-lg font-semibold text-surface-900;
+    }
+
+    h3 {
+        @apply text-base font-medium text-surface-900;
+    }
+
     h4 {
-        @apply font-semibold tracking-tight text-slate-900;
+        @apply text-sm font-medium text-surface-900;
     }
 }
 
 @layer components {
-    .glass-card {
-        @apply rounded-2xl border border-slate-200 bg-white shadow-sm;
-    }
-
-    .gradient-primary {
-        @apply bg-primary-600;
-    }
-
-    .gradient-hero {
-        @apply bg-white;
-    }
-
     .sidebar-link {
-        @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900;
+        @apply flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-surface-600 transition-colors hover:bg-surface-100 hover:text-surface-900;
     }
 
     .sidebar-link-active {
-        @apply flex items-center gap-3 rounded-xl bg-primary-50 px-3 py-2.5 text-sm font-semibold text-primary-700;
-    }
-
-    .stat-card {
-        @apply glass-card flex flex-col gap-2 p-5;
+        @apply flex items-center gap-3 rounded-lg bg-primary-50 px-3 py-2 text-sm font-semibold text-primary-700;
     }
 
     .form-input {
-        @apply w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-100;
+        @apply w-full rounded-lg border border-surface-200 bg-white px-3 py-2 text-sm outline-none transition-colors focus:border-primary-400 focus:ring-2 focus:ring-primary-100 placeholder:text-surface-400;
     }
 
     .form-label {
-        @apply mb-1.5 block text-sm font-medium text-slate-700;
-    }
-}
-
-@layer utilities {
-    .text-gradient {
-        @apply text-primary-700;
+        @apply mb-1.5 block text-sm font-medium text-surface-700;
     }
 }

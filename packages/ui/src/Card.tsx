@@ -3,7 +3,7 @@ import { cn } from './utils';
 
 export function Card({ children, className, hover = false }: { children: React.ReactNode; className?: string; hover?: boolean }) {
     return (
-        <div className={cn('glass-card p-6 animate-fade-in', hover && 'hover:shadow-glass-lg hover:-translate-y-0.5 transition-all duration-300', className)}>
+        <div className={cn('rounded-lg border border-surface-200 bg-white p-6', hover && 'hover:border-surface-300 hover:shadow-sm transition-all', className)}>
             {children}
         </div>
     );
@@ -14,20 +14,20 @@ export function StatCard({ title, value, subtitle, icon, trend, className }: {
     trend?: { value: number; isPositive: boolean }; className?: string;
 }) {
     return (
-        <Card className={cn('stat-card', className)}>
+        <div className={cn('rounded-lg border border-surface-200 bg-white p-5', className)}>
             <div className="flex items-start justify-between">
                 <div>
-                    <p className="text-sm font-medium text-surface-500">{title}</p>
-                    <p className="text-3xl font-bold mt-1 text-surface-900">{value}</p>
+                    <p className="text-sm text-surface-500">{title}</p>
+                    <p className="text-2xl font-semibold mt-1 text-surface-900">{value}</p>
                     {subtitle && <p className="text-sm text-surface-400 mt-1">{subtitle}</p>}
                     {trend && (
-                        <p className={cn('text-sm font-medium mt-2', trend.isPositive ? 'text-emerald-600' : 'text-rose-600')}>
+                        <p className={cn('text-sm font-medium mt-1', trend.isPositive ? 'text-green-600' : 'text-red-600')}>
                             {trend.isPositive ? '↑' : '↓'} {Math.abs(trend.value)}%
                         </p>
                     )}
                 </div>
-                {icon && <div className="p-3 rounded-xl bg-primary-50 text-primary-600">{icon}</div>}
+                {icon && <div className="p-2.5 rounded-lg bg-surface-50 text-surface-500">{icon}</div>}
             </div>
-        </Card>
+        </div>
     );
 }

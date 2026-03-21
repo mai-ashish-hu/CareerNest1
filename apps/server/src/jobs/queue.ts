@@ -1,65 +1,154 @@
-// Simple in-memory job queue for MVP
-// In production, replace with BullMQ, Agenda, or similar
+import { Queue, Worker, Job } from 'bullmq';
+import { env } from '../config/env';
+import { isRedisAvailable } from '../config/redis';
+
+/**
+ * BullMQ-backed job queue with in-memory fallback.
+ * Maintains the same register()/add() API as the previous in-memory queue
+ * so existing callers require no changes.
+ *
+ * BullMQ bundles its own ioredis, so we pass plain connection options rather
+ * than an ioredis instance to avoid type/version conflicts.
+ */
 
 type JobHandler = (data: unknown) => Promise<void>;
 
-interface QueuedJob {
-    id: string;
-    name: string;
-    data: unknown;
-    createdAt: Date;
+/**
+ * Build BullMQ-compatible connection options from REDIS_URL.
+ * BullMQ constructs its own internal ioredis client from these options.
+ */
+function makeBullMQConnection() {
+    const url = new URL(env.REDIS_URL);
+    return {
+        host: url.hostname || '127.0.0.1',
+        port: parseInt(url.port || '6379', 10),
+        password: url.password || undefined,
+        db: url.pathname ? parseInt(url.pathname.slice(1) || '0', 10) : 0,
+        maxRetriesPerRequest: null as null, // required by BullMQ
+        enableReadyCheck: true,
+    };
 }
 
-class JobQueue {
-    private handlers = new Map<string, JobHandler>();
-    private processing = false;
-    private queue: QueuedJob[] = [];
+// One BullMQ Queue + Worker pair per job name; created lazily when handlers register.
+const queues = new Map<string, Queue>();
+const workers = new Map<string, Worker>();
 
+// In-memory fallback used when Redis is unavailable.
+const memHandlers = new Map<string, JobHandler>();
+let memProcessing = false;
+const memQueue: Array<{ name: string; data: unknown }> = [];
+
+async function processMemQueue(): Promise<void> {
+    if (memProcessing) return;
+    memProcessing = true;
+    while (memQueue.length > 0) {
+        const job = memQueue.shift()!;
+        const handler = memHandlers.get(job.name);
+        if (!handler) {
+            console.error(`[JobQueue] No handler for job: ${job.name}`);
+            continue;
+        }
+        try {
+            await handler(job.data);
+        } catch (err) {
+            console.error(`[JobQueue] In-memory job failed: ${job.name}`, err);
+        }
+    }
+    memProcessing = false;
+}
+
+function getOrCreateQueue(jobName: string): Queue | null {
+    if (!isRedisAvailable()) return null;
+    if (queues.has(jobName)) return queues.get(jobName)!;
+
+    const queue = new Queue(jobName, {
+        connection: makeBullMQConnection(),
+        defaultJobOptions: {
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 2000 },
+            removeOnComplete: 100,
+            removeOnFail: 200,
+        },
+    });
+
+    queue.on('error', (err) => {
+        console.error(`[JobQueue] Queue error (${jobName}):`, err.message);
+    });
+
+    queues.set(jobName, queue);
+    return queue;
+}
+
+const jobQueueImpl = {
+    /**
+     * Register a handler for a named job type.
+     * Creates a BullMQ Worker if Redis is available; otherwise stores for in-memory processing.
+     */
     register(jobName: string, handler: JobHandler): void {
-        this.handlers.set(jobName, handler);
-        console.log(`[JobQueue] Registered handler: ${jobName}`);
-    }
+        memHandlers.set(jobName, handler);
 
+        if (!isRedisAvailable()) {
+            console.log(`[JobQueue] Registered (in-memory): ${jobName}`);
+            return;
+        }
+
+        const worker = new Worker(
+            jobName,
+            async (job: Job) => {
+                await handler(job.data as unknown);
+            },
+            {
+                connection: makeBullMQConnection(),
+                concurrency: 5,
+            }
+        );
+
+        worker.on('completed', (job) => {
+            console.log(`[JobQueue] Completed: ${jobName} (${job.id})`);
+        });
+
+        worker.on('failed', (job, err) => {
+            console.error(`[JobQueue] Failed: ${jobName} (${job?.id})`, err.message);
+        });
+
+        workers.set(jobName, worker);
+        console.log(`[JobQueue] Registered (BullMQ): ${jobName}`);
+    },
+
+    /**
+     * Add a job to the queue.
+     * Falls back to in-process execution if Redis is unavailable.
+     */
     async add(jobName: string, data: unknown): Promise<void> {
-        const job: QueuedJob = {
-            id: `job_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`,
-            name: jobName,
-            data,
-            createdAt: new Date(),
-        };
+        const queue = getOrCreateQueue(jobName);
 
-        this.queue.push(job);
-        console.log(`[JobQueue] Added job: ${jobName} (${job.id})`);
-
-        // Process immediately if not already processing
-        if (!this.processing) {
-            this.processQueue();
-        }
-    }
-
-    private async processQueue(): Promise<void> {
-        this.processing = true;
-
-        while (this.queue.length > 0) {
-            const job = this.queue.shift()!;
-            const handler = this.handlers.get(job.name);
-
-            if (!handler) {
-                console.error(`[JobQueue] No handler for job: ${job.name}`);
-                continue;
-            }
-
+        if (queue) {
             try {
-                await handler(job.data);
-                console.log(`[JobQueue] Completed: ${job.name} (${job.id})`);
-            } catch (error) {
-                console.error(`[JobQueue] Failed: ${job.name} (${job.id})`, error);
-                // Simple retry: re-add to queue (max 3 retries could be implemented)
+                await queue.add(jobName, data);
+                return;
+            } catch (err) {
+                console.error(`[JobQueue] Failed to enqueue via BullMQ, falling back: ${jobName}`, err);
             }
         }
 
-        this.processing = false;
-    }
-}
+        memQueue.push({ name: jobName, data });
+        processMemQueue().catch((err) => {
+            console.error('[JobQueue] In-memory queue error:', err);
+        });
+    },
 
-export const jobQueue = new JobQueue();
+    /**
+     * Gracefully close all BullMQ queues and workers.
+     * Call during application shutdown.
+     */
+    async close(): Promise<void> {
+        const closes: Promise<void>[] = [];
+        for (const worker of workers.values()) closes.push(worker.close());
+        for (const queue of queues.values()) closes.push(queue.close());
+        await Promise.allSettled(closes);
+        workers.clear();
+        queues.clear();
+    },
+};
+
+export const jobQueue = jobQueueImpl;

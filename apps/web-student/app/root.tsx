@@ -31,7 +31,7 @@ export function ErrorBoundary() {
             <head><meta charSet="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><Meta /><Links /></head>
             <body className="h-full flex items-center justify-center bg-surface-50 p-4">
                 <div className="text-center max-w-md">
-                    <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-primary-50 mb-6">
+                    <div className="inline-flex items-center justify-center w-20 h-20 rounded-lg bg-primary-50 mb-6">
                         <span className="text-4xl">{is404 ? '🔍' : '⚠️'}</span>
                     </div>
                     <h1 className="text-5xl font-bold text-surface-900 mb-3">

@@ -18,5 +18,13 @@
   },
   "devDependencies": {
     "typescript": "^5.4.0"
+  },
+  "overrides": {
+    "@remix-run/node": {
+      "undici": "^6.24.1"
+    },
+    "monaco-editor": {
+      "dompurify": "^3.3.3"
+    }
   }
 }

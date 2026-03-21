@@ -21,13 +21,13 @@ export function ProgressSteps({
 
                 return (
                     <React.Fragment key={step.id}>
-                        <div className="flex flex-col items-center gap-2">
+                        <div className="flex flex-col items-center gap-1.5">
                             <div
                                 className={cn(
-                                    'w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all',
-                                    isCompleted && 'bg-emerald-500 text-white',
-                                    isCurrent && 'bg-primary-600 text-white ring-4 ring-primary-100',
-                                    !isCompleted && !isCurrent && 'bg-surface-200 text-surface-400'
+                                    'w-7 h-7 rounded-full flex items-center justify-center text-xs font-medium transition-colors',
+                                    isCompleted && 'bg-green-600 text-white',
+                                    isCurrent && 'bg-primary-600 text-white',
+                                    !isCompleted && !isCurrent && 'bg-surface-100 text-surface-400'
                                 )}
                             >
                                 {isCompleted ? <Check size={14} /> : index + 1}
@@ -35,7 +35,7 @@ export function ProgressSteps({
                             <span
                                 className={cn(
                                     'text-xs font-medium whitespace-nowrap',
-                                    isCurrent ? 'text-primary-700' : isCompleted ? 'text-emerald-600' : 'text-surface-400'
+                                    isCurrent ? 'text-primary-600' : isCompleted ? 'text-green-600' : 'text-surface-400'
                                 )}
                             >
                                 {step.label}
@@ -44,8 +44,8 @@ export function ProgressSteps({
                         {index < steps.length - 1 && (
                             <div
                                 className={cn(
-                                    'flex-1 h-0.5 mx-3 mt-[-1.5rem]',
-                                    index < currentIndex ? 'bg-emerald-500' : 'bg-surface-200'
+                                    'flex-1 h-px mx-2 mt-[-1.25rem]',
+                                    index < currentIndex ? 'bg-green-600' : 'bg-surface-200'
                                 )}
                             />
                         )}

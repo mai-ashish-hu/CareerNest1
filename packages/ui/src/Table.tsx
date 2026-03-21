@@ -7,7 +7,7 @@ export function Table<T>({ columns, data, onRowClick, emptyMessage = 'No data fo
     columns: Column<T>[]; data: T[]; onRowClick?: (row: T) => void; emptyMessage?: string; keyExtractor: (row: T) => string;
 }) {
     return (
-        <div className="glass-card overflow-hidden">
+        <div className="rounded-lg border border-surface-200 bg-white overflow-hidden">
             <div className="overflow-x-auto">
                 <table className="w-full">
                     <thead>

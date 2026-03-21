@@ -42,7 +42,7 @@ export interface Drive {
     salary: number;
     deadline: string;
     department: string[];    // enum array – multi-select departments
-    studyingYear: string;    // enum – 1st, 2nd, 3rd, 4th, 5th, graduate
+    studyingYear: string;    // enum – 1st, 2nd, 3rd, 4th, graduate
     externalLink: string;    // URL – external application link
     CGPA: number;
     Backlogs: number;

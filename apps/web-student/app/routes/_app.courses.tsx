@@ -1,152 +1,129 @@
 import { useState } from 'react';
 import {
-    BookOpen, Link2, Video, Radio, ExternalLink, Calendar, Search,
-    Play, PlayCircle, Monitor
+    BookOpen, Link2, Video, ExternalLink, Search,
+    Play, ListVideo
 } from 'lucide-react';
-import { Card, EmptyState } from '@careernest/ui';
+import { EmptyState } from '@careernest/ui';
 import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
 import { json } from '@remix-run/node';
-import { useLoaderData } from '@remix-run/react';
+import { useLoaderData, useNavigate } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
 import { api } from '@careernest/lib';
-import { StudentPageHero } from '~/components/StudentPageHero';
 import type { Course } from '@careernest/shared';
 
 export const meta: MetaFunction = () => [{ title: 'Courses – Student – CareerNest' }];
 
+function getYouTubeThumbnail(url: string): string | null {
+    const match = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/v\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/);
+    return match ? `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg` : null;
+}
+function getThumbnailFromContent(contentLink: string): string | null {
+    if (!contentLink) return null;
+    const direct = getYouTubeThumbnail(contentLink);
+    if (direct) return direct;
+    try {
+        const parsed = JSON.parse(contentLink);
+        if (Array.isArray(parsed)) {
+            for (const item of parsed) {
+                const t = getYouTubeThumbnail(item.url || '');
+                if (t) return t;
+            }
+        }
+    } catch { /* not JSON */ }
+    return null;
+}
+
 const COURSE_TYPE_CONFIG = {
-    video:      { Icon: Video,  label: 'Video',       color: 'bg-blue-50 text-blue-700 border-blue-200',     accent: 'from-blue-600 to-indigo-700' },
-    link:       { Icon: Link2,  label: 'Resource',    color: 'bg-green-50 text-green-700 border-green-200',   accent: 'from-emerald-600 to-teal-700' },
-    livestream: { Icon: Radio,  label: 'Live Stream', color: 'bg-red-50 text-red-700 border-red-200',         accent: 'from-red-600 to-rose-700' },
+    video:      { Icon: Video,  label: 'Video',       color: 'bg-blue-50 text-blue-700',     accent: 'bg-blue-600' },
+    link:       { Icon: Link2,  label: 'Resource',    color: 'bg-green-50 text-green-700',   accent: 'bg-green-600' },
 } as const;
 
 export async function loader({ request }: LoaderFunctionArgs) {
     const { token } = await requireUserSession(request);
     const url = new URL(request.url);
-    const type = url.searchParams.get('type') || '';
+    const requestedType = url.searchParams.get('type') || '';
+    const type = requestedType === 'video' || requestedType === 'link' ? requestedType : '';
 
     const coursesRes = await api.courses.list(
         token,
         `limit=100${type ? `&courseType=${type}` : ''}`
     ).catch(() => ({ data: [], total: 0 })) as any;
 
-    const courses: Course[] = (coursesRes.data || []).filter((c: Course) => c.isPublished !== false);
+    const courses: (Course & { sectionCount?: number })[] = (coursesRes.data || []).filter((c: Course) => c.isPublished !== false && c.courseType !== 'livestream');
     return json({ courses, total: courses.length, currentType: type });
 }
 
-function CourseCard({ course }: { course: Course }) {
-    const cfg = COURSE_TYPE_CONFIG[course.courseType] || COURSE_TYPE_CONFIG.link;
+function CourseCard({ course }: { course: Course & { sectionCount?: number } }) {
+    const cfg = course.courseType === 'video' ? COURSE_TYPE_CONFIG.video : COURSE_TYPE_CONFIG.link;
     const { Icon } = cfg;
-    const [videoOpen, setVideoOpen] = useState(false);
+    const navigate = useNavigate();
 
-    const isLiveNow = course.courseType === 'livestream' && course.streamStartTime &&
-        Math.abs(new Date(course.streamStartTime).getTime() - Date.now()) < 2 * 60 * 60 * 1000;
+    const isMultiLink = course.courseType === 'link' && course.contentLink?.trim().startsWith('[');
 
     const handleAction = () => {
-        if (course.courseType === 'link' && course.contentLink) {
+        if (course.courseType === 'link' && course.contentLink && !isMultiLink) {
+            // Single-link courses open directly
             window.open(course.contentLink, '_blank');
-        } else if (course.courseType === 'livestream' && course.streamUrl) {
-            window.open(course.streamUrl, '_blank');
-        } else if (course.courseType === 'video') {
-            setVideoOpen(true);
+        } else {
+            // Multi-link and video courses navigate to detail page
+            navigate(`/view-courses/${course.$id}`);
         }
     };
 
     return (
-        <>
-            <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden hover:shadow-lg transition-all duration-200 cursor-pointer group" onClick={handleAction}>
-                {/* Thumbnail / Hero */}
-                <div className={`relative h-40 bg-gradient-to-br ${cfg.accent} flex items-center justify-center overflow-hidden`}>
-                    {course.thumbnailUrl ? (
-                        <img src={course.thumbnailUrl} alt={course.name} className="w-full h-full object-cover opacity-80" />
-                    ) : (
-                        <div className="flex flex-col items-center gap-2 opacity-40">
-                            <Icon className="w-12 h-12 text-white" />
-                        </div>
-                    )}
-                    {/* Play overlay */}
-                    <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                        {course.courseType === 'video' ? (
-                            <PlayCircle className="w-14 h-14 text-white drop-shadow-xl" />
-                        ) : course.courseType === 'livestream' ? (
-                            <Monitor className="w-14 h-14 text-white drop-shadow-xl" />
-                        ) : (
-                            <ExternalLink className="w-10 h-10 text-white drop-shadow-xl" />
-                        )}
-                    </div>
-                    {/* Type Badge */}
-                    <div className={`absolute top-2 left-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${cfg.color}`}>
-                        {course.courseType === 'livestream' && isLiveNow && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                        )}
-                        {isLiveNow ? 'LIVE NOW' : cfg.label}
-                    </div>
-                </div>
-
-                {/* Info */}
-                <div className="p-4">
-                    <h3 className="font-semibold text-gray-900 text-sm leading-snug mb-1 line-clamp-2 group-hover:text-blue-700 transition-colors">
-                        {course.name}
-                    </h3>
-                    {course.instructor && (
-                        <p className="text-xs text-gray-500 mb-2">by {course.instructor}</p>
-                    )}
-                    <div className="flex items-center gap-2 flex-wrap">
-                        {course.department && (
-                            <span className="px-2 py-0.5 bg-gray-100 text-gray-600 rounded text-xs">{course.department}</span>
-                        )}
-                        {course.courseType === 'livestream' && course.streamStartTime && (
-                            <span className="flex items-center gap-1 text-xs text-orange-600">
-                                <Calendar className="w-3 h-3" />
-                                {new Date(course.streamStartTime).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                        )}
-                    </div>
-
-                    <div className="mt-3 pt-3 border-t border-gray-100">
-                        <div className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors
-                            ${course.courseType === 'video' ? 'text-blue-700 bg-blue-50 group-hover:bg-blue-100' :
-                              course.courseType === 'livestream' ? (isLiveNow ? 'text-red-700 bg-red-100' : 'text-orange-700 bg-orange-50 group-hover:bg-orange-100') :
-                              'text-green-700 bg-green-50 group-hover:bg-green-100'}`}>
-                            {course.courseType === 'video' && <><Play className="w-3 h-3" /> Watch Video</>}
-                            {course.courseType === 'link' && <><ExternalLink className="w-3 h-3" /> Open Resource</>}
-                            {course.courseType === 'livestream' && (isLiveNow ? <><Monitor className="w-3 h-3" /> Join Live</> : <><Calendar className="w-3 h-3" /> Schedule</>)}
+        <div
+            className="rounded-lg border border-surface-200 bg-white overflow-hidden hover:border-surface-300 transition-colors cursor-pointer group"
+            onClick={handleAction}
+        >
+            {/* Thumbnail */}
+            <div className={`relative h-36 ${cfg.accent} flex items-center justify-center overflow-hidden`}>
+                {(course.thumbnailUrl || getThumbnailFromContent(course.contentLink || '')) ? (
+                    <img src={(course.thumbnailUrl || getThumbnailFromContent(course.contentLink || ''))!} alt={course.name} className="w-full h-full object-cover" />
+                ) : (
+                    <Icon className="w-10 h-10 text-white/40" />
+                )}
+                {/* Overlay play button for video courses */}
+                {course.courseType === 'video' && (
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="w-12 h-12 rounded-full bg-white/90 flex items-center justify-center">
+                            <Play className="w-5 h-5 text-blue-600 ml-0.5" />
                         </div>
                     </div>
-                </div>
+                )}
+                {/* Type Badge */}
+                <span className={`absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium ${cfg.color}`}>
+                    {cfg.label}
+                </span>
+                {/* Lecture count for video courses */}
+                {course.courseType === 'video' && (course.sectionCount ?? 0) > 0 && (
+                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 bg-black/60 text-white rounded text-xs">
+                        <ListVideo className="w-3 h-3" />
+                        {course.sectionCount} lectures
+                    </span>
+                )}
             </div>
 
-            {/* Video Modal */}
-            {videoOpen && course.courseType === 'video' && (
-                <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" onClick={() => setVideoOpen(false)}>
-                    <div className="bg-black rounded-2xl overflow-hidden shadow-2xl w-full max-w-4xl" onClick={e => e.stopPropagation()}>
-                        <div className="flex items-center justify-between px-4 py-3 bg-gray-900">
-                            <h3 className="text-white font-medium text-sm truncate">{course.name}</h3>
-                            <button onClick={() => setVideoOpen(false)} className="text-gray-400 hover:text-white text-2xl leading-none">×</button>
-                        </div>
-                        <div className="aspect-video bg-black">
-                            {course.videoUrl ? (
-                                <video
-                                    src={course.videoUrl}
-                                    controls
-                                    autoPlay
-                                    className="w-full h-full"
-                                >
-                                    Your browser does not support the video tag.
-                                </video>
-                            ) : (
-                                <div className="w-full h-full flex items-center justify-center text-gray-500">
-                                    <div className="text-center">
-                                        <Video className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                                        <p className="text-sm">Video not available yet</p>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    </div>
+            {/* Info */}
+            <div className="p-3">
+                <h3 className="text-sm font-medium text-surface-900 leading-snug line-clamp-2 group-hover:text-primary-700 transition-colors">
+                    {course.name}
+                </h3>
+                {course.instructor && (
+                    <p className="text-xs text-surface-400 mt-1">by {course.instructor}</p>
+                )}
+                <div className="flex items-center gap-2 flex-wrap mt-2">
+                    {course.department && (
+                        <span className="px-1.5 py-0.5 bg-surface-100 text-surface-500 rounded text-xs">{course.department}</span>
+                    )}
+                    {course.courseType === 'link' && (
+                        <span className="flex items-center gap-1 text-xs text-green-600">
+                            <ExternalLink className="w-3 h-3" />
+                            {isMultiLink ? 'Multiple resources' : 'Opens in new tab'}
+                        </span>
+                    )}
                 </div>
-            )}
-        </>
+            </div>
+        </div>
     );
 }
 
@@ -164,50 +141,42 @@ export default function StudentCoursesPage() {
         '': courses.length,
         video: courses.filter(c => c.courseType === 'video').length,
         link: courses.filter(c => c.courseType === 'link').length,
-        livestream: courses.filter(c => c.courseType === 'livestream').length,
     };
 
     return (
         <div className="space-y-6 animate-fade-in">
-            <StudentPageHero
-                tone="sky"
-                badge="Learning resources"
-                title="Your Courses"
-                description="Videos, study materials, and live sessions shared by your placement cell."
-            />
+            {/* Filters */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                <div className="flex items-center gap-1 border border-surface-200 rounded-lg p-0.5 bg-white">
+                    {([
+                        { key: '', label: `All (${counts['']})` },
+                        { key: 'video', label: `Videos (${counts.video})` },
+                        { key: 'link', label: `Resources (${counts.link})` },
+                    ] as { key: string; label: string }[]).map(tab => (
+                        <a key={tab.key} href={tab.key ? `?type=${tab.key}` : '?'}
+                            className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap
+                                ${currentType === tab.key ? 'bg-surface-100 text-surface-900' : 'text-surface-500 hover:text-surface-700'}`}>
+                            {tab.label}
+                        </a>
+                    ))}
+                </div>
 
-            {/* Type Filter Tabs */}
-            <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1 w-fit">
-                {([
-                    { key: '', label: `All (${counts['']})` },
-                    { key: 'video', label: `📹 Videos (${counts.video})` },
-                    { key: 'link', label: `🔗 Resources (${counts.link})` },
-                    { key: 'livestream', label: `📡 Live (${counts.livestream})` },
-                ] as { key: string; label: string }[]).map(tab => (
-                    <a key={tab.key} href={tab.key ? `?type=${tab.key}` : '?'}
-                        className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-all whitespace-nowrap
-                            ${currentType === tab.key ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>
-                        {tab.label}
-                    </a>
-                ))}
-            </div>
-
-            {/* Search */}
-            <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input type="text" placeholder="Search courses..." value={search} onChange={e => setSearch(e.target.value)}
-                    className="w-full max-w-sm pl-9 pr-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white" />
+                <div className="relative">
+                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
+                    <input type="text" placeholder="Search courses..." value={search} onChange={e => setSearch(e.target.value)}
+                        className="w-full sm:w-64 pl-8 pr-3 py-1.5 border border-surface-200 rounded-lg text-sm bg-white focus:ring-2 focus:ring-primary-100 focus:border-primary-400 outline-none" />
+                </div>
             </div>
 
             {/* Grid */}
             {filtered.length === 0 ? (
-                <Card>
+                <div className="rounded-lg border border-surface-200 bg-white">
                     <EmptyState
-                        icon={<BookOpen size={28} />}
+                        icon={<BookOpen size={20} />}
                         title="No courses available"
-                        description="Your placement cell hasn't added any courses yet. Check back soon!"
+                        description="Check back soon for new content."
                     />
-                </Card>
+                </div>
             ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {filtered.map(course => (

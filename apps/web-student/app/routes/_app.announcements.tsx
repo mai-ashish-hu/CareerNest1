@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { Card, Badge, EmptyState } from '@careernest/ui';
 import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
 import { json } from '@remix-run/node';
-import { useLoaderData } from '@remix-run/react';
+import { Link, useLoaderData } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
 import { api } from '@careernest/lib';
-import { StudentMetricCard, StudentMetricGrid, StudentPageHero } from '~/components/StudentPageHero';
+import { MetricCard, MetricGrid } from '~/components/StudentPageHero';
 
 export const meta: MetaFunction = () => [{ title: 'Announcements – Student – CareerNest' }];
 
@@ -49,57 +49,14 @@ export default function Announcements() {
 
     return (
         <div className="space-y-6 animate-fade-in">
-            <StudentPageHero
-                tone="amber"
-                badge="Placement cell feed"
-                title="Announcements that are easier to scan"
-                description="Search notices from your placement cell without digging through long lists. Useful updates stay visible, searchable, and easier to revisit."
-                aside={
-                    <div className="space-y-4">
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10">
-                                <Megaphone size={20} />
-                            </div>
-                            <div>
-                                <p className="text-sm uppercase tracking-[0.2em] text-white/60">
-                                    Posted
-                                </p>
-                                <p className="text-3xl font-bold text-white">{announcements.length}</p>
-                            </div>
-                        </div>
-                        <p className="text-sm leading-6 text-white/75">
-                            Catch fresh updates, shortlist the important ones, and search past announcements instantly.
-                        </p>
-                    </div>
-                }
-            />
-
-            <StudentMetricGrid className="xl:grid-cols-3">
-                <StudentMetricCard
-                    label="Total Notices"
-                    value={announcements.length}
-                    hint="Everything your placement cell has posted."
-                    icon={<Bell size={20} />}
-                    tone="amber"
-                />
-                <StudentMetricCard
-                    label="Visible Now"
-                    value={filtered.length}
-                    hint="Results after applying your search term."
-                    icon={<Search size={20} />}
-                    tone="ink"
-                />
-                <StudentMetricCard
-                    label="Posted Today"
-                    value={todayCount}
-                    hint="Fresh updates created on the current date."
-                    icon={<Clock size={20} />}
-                    tone="sky"
-                />
-            </StudentMetricGrid>
+            <MetricGrid className="lg:grid-cols-3">
+                <MetricCard label="Total" value={announcements.length} icon={<Bell size={18} />} />
+                <MetricCard label="Visible" value={filtered.length} icon={<Search size={18} />} />
+                <MetricCard label="Today" value={todayCount} icon={<Clock size={18} />} />
+            </MetricGrid>
 
             {/* Search */}
-            <Card className="student-filter-bar !p-4">
+            <Card className="rounded-lg border border-surface-200 bg-white !p-4">
                 <div className="relative">
                     <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
                     <input
@@ -107,7 +64,7 @@ export default function Announcements() {
                         placeholder="Search announcements..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-surface-200 bg-white text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
+                        className="form-input pl-10"
                     />
                 </div>
             </Card>
@@ -119,8 +76,9 @@ export default function Announcements() {
                         <Bell size={14} /> {filtered.length} Announcement{filtered.length !== 1 ? 's' : ''}
                     </h3>
                     {filtered.map((ann) => (
-                        <Card key={ann.id} hover className="student-surface-card">
-                            <div className="flex items-start gap-3 sm:gap-4">
+                        <Link key={ann.id} to={`/announcements/${ann.id}`} className="block">
+                            <Card hover className="rounded-lg border border-surface-200 bg-white transition-transform hover:-translate-y-0.5">
+                                <div className="flex items-start gap-3 sm:gap-4">
                                 <div className="p-2.5 sm:p-3 rounded-xl bg-primary-50 text-primary-500 flex-shrink-0">
                                     <Megaphone size={18} />
                                 </div>
@@ -136,12 +94,13 @@ export default function Announcements() {
                                         </div>
                                     )}
                                 </div>
-                            </div>
-                        </Card>
+                                </div>
+                            </Card>
+                        </Link>
                     ))}
                 </div>
             ) : (
-                <Card className="student-surface-card">
+                <Card className="rounded-lg border border-surface-200 bg-white">
                     <EmptyState
                         icon={<Megaphone size={28} />}
                         title={searchQuery ? 'No matching announcements' : 'No announcements yet'}

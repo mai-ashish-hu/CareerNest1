@@ -34,6 +34,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const { token, user } = await requireUserSession(request);
     if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect('/login');
     const tenantId = user.tenantId;
+    const url = new URL(request.url);
+    const initialCompanyId = String(url.searchParams.get('companyId') || '');
+    const autoOpenCreate = url.searchParams.get('create') === '1';
 
     const [drivesRes, companiesRes] = await Promise.all([
         api.drives.list(token, `tenantId=${tenantId}&limit=500`).catch(() => ({ data: [], total: 0 })) as Promise<{ data: any[]; total: number }>,
@@ -75,7 +78,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
         };
     });
 
-    return json({ drives, companies: companiesRes.data || [] });
+    return json({
+        drives,
+        companies: companiesRes.data || [],
+        initialCompanyId,
+        autoOpenCreate,
+    });
 }
 
 export async function action({ request }: ActionFunctionArgs) {
@@ -147,12 +155,17 @@ function formatJobLevel(level: string): string {
 }
 
 function formatJobType(type: string): string {
-    const map: Record<string, string> = { 'full-time': 'Full Time', 'part-time': 'Part Time', internship: 'Internship', contract: 'Contract', freelance: 'Freelance' };
+    const map: Record<string, string> = { full_time: 'Full Time', part_time: 'Part Time', internship: 'Internship', contract: 'Contract', freelance: 'Freelance' };
     return map[type] || type;
 }
 
 export default function Drives() {
-    const { drives, companies } = useLoaderData<typeof loader>() as { drives: Drive[]; companies: any[] };
+    const { drives, companies, initialCompanyId, autoOpenCreate } = useLoaderData<typeof loader>() as {
+        drives: Drive[];
+        companies: any[];
+        initialCompanyId: string;
+        autoOpenCreate: boolean;
+    };
     const fetcher = useFetcher<{ success?: boolean; error?: string; deleted?: string }>();
     const deleteFetcher = useFetcher<{ success?: boolean; error?: string }>();
     const [showModal, setShowModal] = useState(false);
@@ -165,6 +178,12 @@ export default function Drives() {
             setEditDrive(null);
         }
     }, [fetcher.data]);
+
+    useEffect(() => {
+        if (autoOpenCreate && !editDrive) {
+            setShowModal(true);
+        }
+    }, [autoOpenCreate, editDrive]);
 
     const filtered = drives.filter((d) => {
         const q = searchQuery.toLowerCase();
@@ -287,9 +306,9 @@ export default function Drives() {
                                 ) : <span />}
                                 <div className="flex items-center gap-1">
                                     <RemixLink
-                                        to={`/drives/${drive.id}`}
+                                        to={`/view-drives/${drive.id}`}
                                         className="p-1.5 rounded-lg text-surface-400 hover:text-primary-600 hover:bg-primary-50 transition-colors"
-                                        title="Manage Applications"
+                                        title="View Drive Details"
                                     >
                                         <Eye size={15} />
                                     </RemixLink>
@@ -342,7 +361,12 @@ export default function Drives() {
                             {!editDrive && (
                             <div className="col-span-2">
                                 <label className="form-label">Company</label>
-                                <select name="companies" className="form-input" required>
+                                <select
+                                    name="companies"
+                                    className="form-input"
+                                    defaultValue={initialCompanyId}
+                                    required
+                                >
                                     <option value="">Select a company</option>
                                     {companies.map((c: any) => (
                                         <option key={c.$id || c.id} value={c.$id || c.id}>{c.name || c.companyName}</option>
@@ -366,8 +390,8 @@ export default function Drives() {
                                 <label className="form-label">Job Type</label>
                                 <select name="jobType" className="form-input" defaultValue={editDrive?.jobType || ''} required>
                                     <option value="">Select type</option>
-                                    <option value="full-time">Full Time</option>
-                                    <option value="part-time">Part Time</option>
+                                    <option value="full_time">Full Time</option>
+                                    <option value="part_time">Part Time</option>
                                     <option value="internship">Internship</option>
                                     <option value="contract">Contract</option>
                                     <option value="freelance">Freelance</option>
@@ -420,7 +444,6 @@ export default function Drives() {
                                 <option value="2nd">2nd Year</option>
                                 <option value="3rd">3rd Year</option>
                                 <option value="4th">4th Year</option>
-                                <option value="5th">5th Year</option>
                                 <option value="graduate">Graduate</option>
                             </select>
                         </div>

@@ -1,14 +1,15 @@
 import { z } from 'zod';
+import { normalizeStorageProxyUrl } from '../utils/media-access';
 
 export const createStudentSchema = z.object({
     studentId: z.string().trim().min(1, 'Student ID is required'),
-    password: z.string().min(6, 'Password must be at least 6 characters').max(100),
-    name: z.string().min(2, 'Name must be at least 2 characters').max(200),
+    password: z.string().min(6, 'Password must be at least 6 characters').max(16),
+    name: z.string().min(2, 'Name must be at least 2 characters').max(256),
     email: z.string().email('Must be a valid email'),
     department: z.string().min(1, 'Department is required'),
     enrollmentYear: z.number().int().min(2000).max(2100),
-    phoneNumber: z.number().int(),
-    address: z.string().min(1, 'Address is required').max(500),
+    phoneNumber: z.string().min(1, 'Phone number is required').max(32),
+    address: z.string().min(1, 'Address is required').max(1024),
 });
 
 export const bulkCreateStudentSchema = z.object({
@@ -18,55 +19,64 @@ export const bulkCreateStudentSchema = z.object({
 export const updateStudentSchema = z.object({
     department: z.string().min(1).optional(),
     enrollmentYear: z.number().int().min(2000).max(2100).optional(),
-    phoneNumber: z.number().int().optional(),
-    address: z.string().max(500).optional(),
+    phoneNumber: z.string().max(32).optional(),
+    address: z.string().max(1024).optional(),
 });
 
-const optionalUrl = z.string().trim().refine(
-    (v) => v === '' || z.string().url().safeParse(v).success,
+const INTERNAL_STORAGE_PROXY_PATH_REGEX = /^\/api\/v1\/storage\/[^/\s]+\/[^/\s]+\/?$/;
+
+const optionalUrl = z.string().trim().transform((v) => {
+    if (v === '') return v;
+    const normalizedInternal = normalizeStorageProxyUrl(v);
+    if (INTERNAL_STORAGE_PROXY_PATH_REGEX.test(normalizedInternal)) {
+        return normalizedInternal.replace(/\/$/, '');
+    }
+    if (!/^https?:\/\//i.test(v)) return `https://${v}`;
+    return v;
+}).pipe(z.string().refine(
+    (v) => v === '' || INTERNAL_STORAGE_PROXY_PATH_REGEX.test(v) || z.string().url().safeParse(v).success,
     { message: 'Must be a valid URL' }
-);
+));
 
 const profileAchievementSchema = z.object({
-    title: z.string().trim().min(1, 'Achievement title is required').max(120),
-    description: z.string().trim().min(1, 'Achievement description is required').max(500),
+    title: z.string().trim().min(1, 'Achievement title is required').max(256),
+    description: z.string().trim().max(2048).optional().default(''),
     certificateUrl: optionalUrl.default(''),
 });
 
 const profileEducationSchema = z.object({
-    level: z.string().trim().min(1, 'Education level is required').max(80),
-    institution: z.string().trim().max(160).optional().default(''),
-    board: z.string().trim().max(120).optional().default(''),
-    department: z.string().trim().max(120).optional().default(''),
-    marks: z.string().trim().max(20).optional().default(''),
+    level: z.string().trim().min(1, 'Education level is required').max(64),
+    institution: z.string().trim().max(256).optional().default(''),
+    board: z.string().trim().max(128).optional().default(''),
+    department: z.string().trim().max(128).optional().default(''),
+    marks: z.string().trim().max(32).optional().default(''),
     year: z.string().trim().max(20).optional().default(''),
 });
 
 const profileExperienceSchema = z.object({
-    title: z.string().trim().min(1, 'Role title is required').max(120),
-    company: z.string().trim().min(1, 'Company name is required').max(120),
-    description: z.string().trim().min(1, 'Experience description is required').max(600),
-    start: z.string().trim().min(1, 'Start date is required').max(40),
-    end: z.string().trim().min(1, 'End date is required').max(40),
+    title: z.string().trim().min(1, 'Role title is required').max(256),
+    company: z.string().trim().min(1, 'Company name is required').max(256),
+    description: z.string().trim().max(2048).optional().default(''),
+    start: z.string().trim().max(32).optional().default(''),
+    end: z.string().trim().max(32).optional().default(''),
     certificateUrl: optionalUrl.default(''),
 });
 
 const profileProjectSchema = z.object({
-    title: z.string().trim().min(1, 'Project title is required').max(120),
-    shortDescription: z.string().trim().min(1, 'Project description is required').max(500),
-    technologiesUsed: z.array(z.string().trim().min(1).max(50)).max(12).default([]),
+    title: z.string().trim().min(1, 'Project title is required').max(256),
+    shortDescription: z.string().trim().max(1024).optional().default(''),
+    technologiesUsed: z.array(z.string().trim().min(1).max(128)).max(20).default([]),
     projectUrl: optionalUrl.optional().default(''),
     repositoryUrl: optionalUrl.optional().default(''),
 });
 
 export const updateStudentProfileSchema = z.object({
-    headline: z.string().trim().max(120).optional().default(''),
-    about: z.string().trim().max(1200).optional().default(''),
-    city: z.string().trim().max(120).optional().default(''),
-    currentYear: z.string().trim().max(40).optional().default(''),
-    cgpa: z.string().trim().max(20).optional().default(''),
+    headline: z.string().trim().max(256).optional().default(''),
+    about: z.string().trim().max(2048).optional().default(''),
+    city: z.string().trim().max(128).optional().default(''),
+    cgpa: z.string().trim().max(16).optional().default(''),
     profilePicture: optionalUrl.optional().default(''),
-    skills: z.array(z.string().trim().min(1).max(50)).max(25).default([]),
+    skills: z.array(z.string().trim().min(1).max(128)).max(25).default([]),
     achievements: z.array(profileAchievementSchema).max(20).default([]),
     education: z.array(profileEducationSchema).max(20).default([]),
     experience: z.array(profileExperienceSchema).max(20).default([]),

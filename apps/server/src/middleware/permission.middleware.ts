@@ -56,7 +56,13 @@ export function requireTenantMatch(req: Request, _res: Response, next: NextFunct
             return next();
         }
 
-        // tenantId must be set for non-super-admin users
+        // Company-role users are validated at the controller level (companyId in JWT).
+        // Their tenant association is optional — don't block if resolution failed.
+        if (req.user.role === 'company') {
+            return next();
+        }
+
+        // tenantId must be set for non-super-admin, non-company users
         if (!req.tenantId) {
             throw new ForbiddenError('Tenant context required');
         }

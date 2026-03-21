@@ -304,8 +304,8 @@ export class TenantService {
             address: collegeData.address,
             city: collegeData.city,
             state: collegeData.state,
-            pincode: collegeData.pincode,
-            phone: collegeData.phone,
+            pincode: String(collegeData.pincode),
+            phone: String(collegeData.phone),
             email: collegeData.email,
             website: collegeData.website,
             establishedYear: collegeData.establishedYear,
@@ -458,13 +458,33 @@ export class TenantService {
         if (data.address !== undefined) updateData.address = data.address;
         if (data.city !== undefined) updateData.city = data.city;
         if (data.state !== undefined) updateData.state = data.state;
-        if (data.pincode !== undefined) updateData.pincode = data.pincode;
-        if (data.phone !== undefined) updateData.phone = data.phone;
+        if (data.pincode !== undefined) updateData.pincode = String(data.pincode);
+        if (data.phone !== undefined) updateData.phone = String(data.phone);
         if (data.email !== undefined) updateData.email = data.email;
         if (data.website !== undefined) updateData.website = data.website;
         if (data.establishedYear !== undefined) updateData.establishedYear = data.establishedYear;
 
         return await databases.updateDocument(this.databaseId, this.collectionId, tenantDocId, updateData);
+    }
+
+    async delete(tenantId: string) {
+        const tenant = await this.getById(tenantId);
+        const tenantDocId = (tenant as any).$id || tenantId;
+
+        // Delete the tenant document
+        await databases.deleteDocument(this.databaseId, this.collectionId, tenantDocId);
+
+        // Best-effort: delete the associated team
+        try {
+            const teamId = await this.findTenantTeamId(tenant);
+            if (teamId) {
+                await appwriteTeams.delete(teamId);
+            }
+        } catch {
+            // Team deletion is best-effort
+        }
+
+        return { message: 'College deleted successfully' };
     }
 
     /** Find team for a college and return its members */

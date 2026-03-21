@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CampusChatChannel, CampusChatMessage } from '@careernest/shared';
-import { Badge, Button, Card, EmptyState } from '@careernest/ui';
-import { MessageSquareMore, RefreshCw, Send, Users } from 'lucide-react';
+import { Badge, Button, EmptyState } from '@careernest/ui';
+import { ChevronDown, MessageSquareMore, RefreshCw, Search, Send } from 'lucide-react';
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
 import { json, redirect } from '@remix-run/node';
 import {
@@ -14,10 +14,9 @@ import {
 } from '@remix-run/react';
 import { api, ApiClientError } from '@careernest/lib';
 import { requireUserSession } from '~/auth.server';
-import { getProfileInitials } from '~/utils/student-profile';
-import { StudentMetricCard, StudentMetricGrid, StudentPageHero } from '~/components/StudentPageHero';
+import { getProfileInitials, normalizeProfilePictureUrl } from '~/utils/student-profile';
 
-export const meta: MetaFunction = () => [{ title: 'Campus Chat – Student – CareerNest' }];
+export const meta: MetaFunction = () => [{ title: 'Chat – Student – CareerNest' }];
 
 type ActionData = { error?: string };
 
@@ -71,21 +70,55 @@ export async function action({ request }: ActionFunctionArgs) {
 }
 
 function ChatAvatar({ message }: { message: CampusChatMessage }) {
-    if (message.sender.profilePicture) {
+    const profilePicture = normalizeProfilePictureUrl(message.sender.profilePicture);
+    const [hasImageError, setHasImageError] = useState(false);
+
+    useEffect(() => {
+        setHasImageError(false);
+    }, [profilePicture]);
+
+    if (profilePicture && !hasImageError) {
         return (
             <img
-                src={message.sender.profilePicture}
+                src={profilePicture}
                 alt={message.sender.name}
-                className="h-10 w-10 rounded-2xl object-cover"
+                onError={() => setHasImageError(true)}
+                className="h-8 w-8 rounded-md object-cover"
             />
         );
     }
 
     return (
-        <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-surface-900 text-sm font-semibold text-white">
+        <div className="flex h-8 w-8 items-center justify-center rounded-md bg-surface-100 text-xs font-medium text-surface-600">
             {getProfileInitials(message.sender.name)}
         </div>
     );
+}
+
+function renderLinkedMessage(body: string) {
+    return body.split('\n').map((line, lineIndex) => {
+        const parts = line.split(/(https?:\/\/[^\s]+)/g);
+        return (
+            <span key={`${line}-${lineIndex}`}>
+                {parts.map((part, partIndex) => (
+                    /^https?:\/\//i.test(part) ? (
+                        <a
+                            key={`${part}-${partIndex}`}
+                            href={part}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline underline-offset-2 hover:opacity-80"
+                        >
+                            {part}
+                        </a>
+                    ) : (
+                        <span key={`${part}-${partIndex}`}>{part}</span>
+                    )
+                ))}
+                {lineIndex < body.split('\n').length - 1 ? <br /> : null}
+            </span>
+        );
+    });
 }
 
 export default function CampusChat() {
@@ -98,13 +131,34 @@ export default function CampusChat() {
     const navigation = useNavigation();
     const revalidator = useRevalidator();
     const selectedChannel = channels.find((channel) => channel.id === selectedChannelId) || null;
+    const isReadOnly = selectedChannel?.slug === 'courses';
     const isSubmitting = navigation.state === 'submitting';
     const messagesEndRef = useRef<HTMLDivElement>(null);
+    const messageListRef = useRef<HTMLDivElement>(null);
+    const formRef = useRef<HTMLFormElement>(null);
+    const prevNavState = useRef(navigation.state);
+    const [courseSearch, setCourseSearch] = useState('');
 
-    // Auto-scroll to bottom on new messages
-    useEffect(() => {
+    const visibleMessages = isReadOnly && courseSearch.trim()
+        ? messages.filter((message) =>
+            message.body.toLowerCase().includes(courseSearch.trim().toLowerCase())
+        )
+        : messages;
+
+    const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages.length]);
+    };
+
+    useEffect(() => {
+        scrollToBottom();
+    }, [messages.length, selectedChannelId]);
+
+    useEffect(() => {
+        if (prevNavState.current === 'submitting' && navigation.state !== 'submitting') {
+            formRef.current?.reset();
+        }
+        prevNavState.current = navigation.state;
+    }, [navigation.state]);
 
     useEffect(() => {
         if (!selectedChannelId) return;
@@ -114,203 +168,165 @@ export default function CampusChat() {
             }
         }, 15000);
         return () => window.clearInterval(interval);
-    }, [revalidator, selectedChannelId]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedChannelId]);
+
+
+    if (channels.length === 0) {
+        return (
+            <div className="rounded-lg border border-surface-200 bg-white">
+                <EmptyState
+                    icon={<MessageSquareMore size={20} />}
+                    title="Chat not available"
+                    description="No chat channels have been set up yet."
+                />
+            </div>
+        );
+    }
 
     return (
-        <div className="space-y-8 animate-fade-in">
-            <StudentPageHero
-                tone="ink"
-                badge="College-restricted chat"
-                title="Campus chat built for placement discussions"
-                description="Jump into channel-based conversations for projects, interview prep, referrals, and internal networking without leaving your college space."
-                aside={
-                    <div className="space-y-4">
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10">
-                                <Users size={20} />
-                            </div>
-                            <div>
-                                <p className="text-sm uppercase tracking-[0.2em] text-white/60">
-                                    Channels
-                                </p>
-                                <p className="text-3xl font-bold text-white">{channels.length}</p>
-                            </div>
-                        </div>
-                        <p className="text-sm leading-6 text-white/75">
-                            Messages refresh automatically every 15 seconds. Only students inside the same tenant can access these rooms.
-                        </p>
+        <div className="animate-fade-in grid gap-4 xl:grid-cols-[240px_minmax(0,1fr)] h-[calc(100vh-8rem)]">
+            {/* Channel List */}
+            <div className="rounded-lg border border-surface-200 bg-white overflow-hidden flex flex-col">
+                <div className="flex items-center justify-between border-b border-surface-200 px-3 py-2.5">
+                    <h2 className="text-sm font-semibold text-surface-900">Channels</h2>
+                    <button
+                        type="button"
+                        onClick={() => revalidator.revalidate()}
+                        className="rounded-md p-1 text-surface-400 hover:bg-surface-100 hover:text-surface-700"
+                    >
+                        <RefreshCw size={14} />
+                    </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
+                    {channels.map((channel) => (
+                        <Link
+                            key={channel.id}
+                            to={`/chat?channelId=${channel.id}`}
+                            className={`block rounded-md px-3 py-2 transition-colors ${
+                                channel.id === selectedChannelId
+                                    ? 'bg-primary-50 text-primary-700'
+                                    : 'text-surface-600 hover:bg-surface-50'
+                            }`}
+                        >
+                            <p className="text-sm font-medium">{channel.name}</p>
+                            {channel.description && (
+                                <p className="text-xs text-surface-400 truncate mt-0.5">{channel.description}</p>
+                            )}
+                        </Link>
+                    ))}
+                </div>
+            </div>
+
+            {/* Chat Area */}
+            <div className="rounded-lg border border-surface-200 bg-white overflow-hidden flex flex-col">
+                {/* Channel Header */}
+                <div className="border-b border-surface-200 px-4 py-3 flex items-center justify-between">
+                    <div>
+                        <h2 className="text-sm font-semibold text-surface-900">
+                            {selectedChannel?.name || 'Select a channel'}
+                        </h2>
+                        {selectedChannel?.description && (
+                            <p className="text-xs text-surface-400 mt-0.5">{selectedChannel.description}</p>
+                        )}
                     </div>
-                }
-            />
+                    <Badge>{visibleMessages.length} messages</Badge>
+                </div>
 
-            <StudentMetricGrid className="xl:grid-cols-3">
-                <StudentMetricCard
-                    label="Channels"
-                    value={channels.length}
-                    hint="Topic spaces currently available in your campus server."
-                    icon={<Users size={20} />}
-                    tone="emerald"
-                />
-                <StudentMetricCard
-                    label="Selected Channel"
-                    value={selectedChannel?.name || 'None'}
-                    hint="Where your current conversation is happening."
-                    icon={<MessageSquareMore size={20} />}
-                    tone="ink"
-                />
-                <StudentMetricCard
-                    label="Loaded Messages"
-                    value={messages.length}
-                    hint="Messages currently visible in this room."
-                    icon={<RefreshCw size={20} />}
-                    tone="sky"
-                />
-            </StudentMetricGrid>
-
-            {channels.length > 0 ? (
-                <div className="grid gap-4 sm:gap-6 xl:grid-cols-[280px_minmax(0,1fr)]">
-                    <Card className="student-surface-card !p-3">
-                        <div className="mb-3 flex items-center justify-between px-2">
-                            <h2 className="font-semibold text-surface-900">Channels</h2>
-                            <button
-                                type="button"
-                                onClick={() => revalidator.revalidate()}
-                                className="rounded-xl p-2 text-surface-400 transition hover:bg-surface-100 hover:text-surface-700"
-                            >
-                                <RefreshCw size={16} />
-                            </button>
+                {isReadOnly && (
+                    <div className="px-4 py-2.5 border-b border-surface-100 bg-white">
+                        <div className="relative">
+                            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
+                            <input
+                                type="text"
+                                value={courseSearch}
+                                onChange={(event) => setCourseSearch(event.target.value)}
+                                placeholder="Search courses by keyword..."
+                                className="w-full rounded-lg border border-surface-200 bg-surface-50 py-2 pl-9 pr-3 text-sm outline-none focus:border-primary-300 focus:ring-2 focus:ring-primary-100"
+                            />
                         </div>
-                        <div className="space-y-1">
-                            {channels.map((channel) => (
-                                <Link
-                                    key={channel.id}
-                                    to={`/chat?channelId=${channel.id}`}
-                                    className={`block rounded-2xl px-4 py-3 transition ${
-                                        channel.id === selectedChannelId
-                                            ? 'bg-primary-50 text-primary-700'
-                                            : 'text-surface-600 hover:bg-surface-50'
+                    </div>
+                )}
+
+                {/* Messages */}
+                <div className="relative flex-1 bg-surface-50 min-h-0">
+                    <div ref={messageListRef} className="h-full overflow-y-auto px-4 py-4 space-y-3 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-surface-300 [&::-webkit-scrollbar-track]:bg-transparent">
+                    {visibleMessages.length > 0 ? (
+                        visibleMessages.map((message) => (
+                            <div
+                                key={message.id}
+                                className={`flex gap-2.5 ${message.mine ? 'justify-end' : 'justify-start'}`}
+                            >
+                                {!message.mine && <ChatAvatar message={message} />}
+                                <div
+                                    className={`max-w-[80%] sm:max-w-md rounded-lg px-3 py-2 ${
+                                        message.mine
+                                            ? 'bg-primary-600 text-white'
+                                            : 'bg-white border border-surface-200 text-surface-700'
                                     }`}
                                 >
-                                    <div className="flex items-center justify-between gap-3">
-                                        <div>
-                                            <p className="font-medium">{channel.name}</p>
-                                            <p className="mt-1 text-sm text-surface-400">{channel.description}</p>
-                                        </div>
-                                        {channel.id === selectedChannelId ? (
-                                            <Badge variant="bg-primary-100 text-primary-700">Live</Badge>
-                                        ) : null}
+                                    <div className="flex items-center gap-2 text-xs opacity-70">
+                                        <span className="font-medium">
+                                            {message.mine ? 'You' : message.sender.name}
+                                        </span>
+                                        <span>
+                                            {new Date(message.createdAt).toLocaleTimeString('en-IN', {
+                                                hour: '2-digit',
+                                                minute: '2-digit',
+                                            })}
+                                        </span>
                                     </div>
-                                </Link>
-                            ))}
-                        </div>
-                    </Card>
-
-                    <div className="space-y-6">
-                        <Card className="student-surface-card !p-0 overflow-hidden">
-                            <div className="border-b border-surface-100 px-6 py-5">
-                                <div className="flex flex-wrap items-center justify-between gap-3">
-                                    <div>
-                                        <h2 className="text-xl font-semibold text-surface-900">
-                                            {selectedChannel?.name || 'Select a channel'}
-                                        </h2>
-                                        <p className="mt-1 text-sm text-surface-500">
-                                            {selectedChannel?.description || 'Choose a channel to start chatting.'}
-                                        </p>
-                                    </div>
-                                    <Link to="/network">
-                                        <Button variant="secondary">
-                                            <Users size={16} />
-                                            Browse students
-                                        </Button>
-                                    </Link>
+                                    <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">
+                                        {renderLinkedMessage(message.body)}
+                                    </p>
                                 </div>
+                                {message.mine && <ChatAvatar message={message} />}
                             </div>
-
-                            <div className="max-h-[420px] sm:max-h-[520px] space-y-4 overflow-y-auto bg-surface-50 px-4 sm:px-6 py-4 sm:py-6">
-                                {messages.length > 0 ? (
-                                    messages.map((message) => (
-                                        <div
-                                            key={message.id}
-                                            className={`flex gap-3 ${message.mine ? 'justify-end' : 'justify-start'}`}
-                                        >
-                                            {!message.mine ? <ChatAvatar message={message} /> : null}
-                                            <div
-                                                className={`max-w-[85%] sm:max-w-xl rounded-[1.5rem] px-4 py-3 shadow-sm ${
-                                                    message.mine
-                                                        ? 'bg-primary-600 text-white'
-                                                        : 'bg-white text-surface-700'
-                                                }`}
-                                            >
-                                                <div className="flex flex-wrap items-center gap-2 text-xs opacity-80">
-                                                    <span className="font-semibold">
-                                                        {message.mine ? 'You' : message.sender.name}
-                                                    </span>
-                                                    {message.sender.departmentName ? (
-                                                        <span className="hidden sm:inline">{message.sender.departmentName}</span>
-                                                    ) : null}
-                                                    <span>
-                                                        {new Date(message.createdAt).toLocaleTimeString('en-IN', {
-                                                            hour: '2-digit',
-                                                            minute: '2-digit',
-                                                        })}
-                                                    </span>
-                                                </div>
-                                                <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6">
-                                                    {message.body}
-                                                </p>
-                                            </div>
-                                            {message.mine ? <ChatAvatar message={message} /> : null}
-                                        </div>
-                                    ))
-                                ) : (
-                                    <EmptyState
-                                        icon={<MessageSquareMore size={20} />}
-                                        title="No messages yet"
-                                        description="Start the conversation in this campus channel."
-                                    />
-                                )}
-                                <div ref={messagesEndRef} />
-                            </div>
-
-                            <div className="border-t border-surface-100 bg-white px-4 sm:px-6 py-4 sm:py-5">
-                                {actionData?.error ? (
-                                    <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                                        {actionData.error}
-                                    </div>
-                                ) : null}
-
-                                <Form method="post" className="space-y-3">
-                                    <input type="hidden" name="channelId" value={selectedChannelId} />
-                                    <textarea
-                                        name="body"
-                                        rows={2}
-                                        className="form-input min-h-[72px] resize-none"
-                                        placeholder="Type your message..."
-                                        disabled={!selectedChannelId || isSubmitting}
-                                    />
-                                    <div className="flex items-center justify-between gap-3">
-                                        <p className="text-xs text-surface-400 hidden sm:block">
-                                            Only students inside your college can read and post here.
-                                        </p>
-                                        <Button type="submit" disabled={!selectedChannelId || isSubmitting} size="sm">
-                                            <Send size={14} />
-                                            {isSubmitting ? 'Sending...' : 'Send'}
-                                        </Button>
-                                    </div>
-                                </Form>
-                            </div>
-                        </Card>
+                        ))
+                    ) : (
+                        <EmptyState
+                            icon={<MessageSquareMore size={20} />}
+                            title={isReadOnly && courseSearch ? 'No matching courses' : 'No messages yet'}
+                            description={isReadOnly && courseSearch ? 'Try a different keyword.' : 'Start the conversation.'}
+                        />
+                    )}
+                    <div ref={messagesEndRef} />
                     </div>
+                    <button
+                        type="button"
+                        onClick={scrollToBottom}
+                        className="absolute bottom-4 right-4 w-8 h-8 rounded-full bg-primary-600 flex items-center justify-center text-white shadow-lg hover:bg-primary-700 transition-colors"
+                        title="Scroll to bottom"
+                    >
+                        <ChevronDown size={16} />
+                    </button>
                 </div>
-            ) : (
-                <Card className="student-surface-card">
-                    <EmptyState
-                        icon={<MessageSquareMore size={20} />}
-                        title="Campus chat is not ready"
-                        description="The required Appwrite chat collections still need to be created."
-                    />
-                </Card>
-            )}
+
+                {/* Message Input — hidden for read-only channels (e.g. Courses) */}
+                {!isReadOnly && (
+                    <div className="border-t border-surface-200 px-4 py-3">
+                        {actionData?.error && (
+                            <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                                {actionData.error}
+                            </div>
+                        )}
+
+                        <Form ref={formRef} method="post" className="flex items-end gap-2">
+                            <input type="hidden" name="channelId" value={selectedChannelId} />
+                            <textarea
+                                name="body"
+                                rows={1}
+                                className="form-input flex-1 min-h-[40px] max-h-24 resize-none"
+                                placeholder="Type a message..."
+                                disabled={!selectedChannelId || isSubmitting}
+                            />
+                            <Button type="submit" disabled={!selectedChannelId || isSubmitting} size="sm">
+                                <Send size={14} />
+                            </Button>
+                        </Form>
+                    </div>
+                )}
+            </div>
         </div>
     );
 }

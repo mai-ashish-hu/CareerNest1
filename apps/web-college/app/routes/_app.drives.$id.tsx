@@ -3,7 +3,7 @@ import {
     ArrowLeft, Users, CheckCircle2, XCircle, Clock, Calendar, Search,
     ChevronDown, Award, GraduationCap, Phone, Mail, Briefcase, Eye,
     Filter, Download, UserCheck, MessageSquare, Video, Building2,
-    TrendingUp, AlertCircle
+    TrendingUp, AlertCircle, ExternalLink, MapPin, FolderOpen, Trophy, Star
 } from 'lucide-react';
 import { Button, Card, Badge, Avatar, Modal, EmptyState, Tabs } from '@careernest/ui';
 import type { MetaFunction, LoaderFunctionArgs, ActionFunctionArgs } from '@remix-run/node';
@@ -16,6 +16,40 @@ import type { ApplicationWithStudent, ApplicationStage, Interview } from '@caree
 export const meta: MetaFunction<typeof loader> = ({ data }) => [
     { title: `${(data as any)?.drive?.title || 'Drive'} – Applications – CareerNest` },
 ];
+
+const IST_TIME_ZONE = 'Asia/Kolkata';
+
+function parseDateTimeLocalAsISTToISO(value: string) {
+    const normalized = value?.trim();
+    if (!normalized) {
+        throw new Error('scheduledAt is required');
+    }
+
+    const withOffset = normalized.length === 16
+        ? `${normalized}:00+05:30`
+        : `${normalized}+05:30`;
+    const parsed = new Date(withOffset);
+    if (Number.isNaN(parsed.getTime())) {
+        throw new Error('Invalid scheduledAt value');
+    }
+
+    return parsed.toISOString();
+}
+
+function toDateTimeLocalInIST(date: Date = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: IST_TIME_ZONE,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).formatToParts(date);
+
+    const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value || '00';
+    return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
+}
 
 const STAGE_CONFIG: Record<string, { label: string; color: string; bg: string; icon: string }> = {
     applied:              { label: 'Applied',              color: 'text-blue-700',  bg: 'bg-blue-50 border-blue-200',  icon: '📋' },
@@ -102,6 +136,16 @@ export async function action({ request, params }: ActionFunctionArgs) {
     const form = await request.formData();
     const intent = form.get('intent') as string;
 
+    if (intent === 'get_application_details') {
+        const applicationId = form.get('applicationId') as string;
+        try {
+            const result = await api.applications.getById(token, applicationId) as any;
+            return json({ applicationDetail: result?.data || result });
+        } catch (err: any) {
+            return json({ error: err?.message || 'Failed to load application details' }, { status: 500 });
+        }
+    }
+
     if (intent === 'update_stage') {
         const applicationId = form.get('applicationId') as string;
         const stage = form.get('stage') as string;
@@ -126,7 +170,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
         try {
             await api.interviews.create(token, {
                 applicationId,
-                scheduledAt: new Date(scheduledAt).toISOString(),
+                scheduledAt: parseDateTimeLocalAsISTToISO(scheduledAt),
                 format,
                 durationMinutes,
                 interviewerName: interviewerName || '',
@@ -171,7 +215,9 @@ function getInitials(name: string) {
 
 function formatDate(iso: string) {
     if (!iso) return '—';
-    return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    return new Date(iso).toLocaleDateString('en-IN', {
+        day: '2-digit', month: 'short', year: 'numeric', timeZone: IST_TIME_ZONE,
+    });
 }
 
 function formatDateTime(iso: string) {
@@ -179,6 +225,7 @@ function formatDateTime(iso: string) {
     return new Date(iso).toLocaleString('en-IN', {
         day: '2-digit', month: 'short', year: 'numeric',
         hour: '2-digit', minute: '2-digit',
+        timeZone: IST_TIME_ZONE,
     });
 }
 
@@ -197,6 +244,7 @@ function ApplicationCard({
     interview,
     onStageChange,
     onScheduleInterview,
+    onViewDetails,
     selected,
     onSelect,
 }: {
@@ -204,6 +252,7 @@ function ApplicationCard({
     interview?: any;
     onStageChange: (appId: string, stage: string) => void;
     onScheduleInterview: (app: ApplicationWithStudent) => void;
+    onViewDetails: (app: ApplicationWithStudent) => void;
     selected: boolean;
     onSelect: (id: string) => void;
 }) {
@@ -212,7 +261,7 @@ function ApplicationCard({
     const isLoading = fetcher.state !== 'idle';
 
     return (
-        <div className={`bg-white rounded-xl border-2 transition-all duration-150 hover:shadow-md ${selected ? 'border-blue-400 shadow-blue-100 shadow-md' : 'border-transparent hover:border-surface-200'}`}>
+        <div className={`bg-white rounded-lg border-2 transition-all duration-150 hover:shadow-sm ${selected ? 'border-blue-400 shadow-blue-100 shadow-sm' : 'border-transparent hover:border-surface-200'}`}>
             <div className="p-5">
                 <div className="flex items-start gap-3">
                     {/* Checkbox */}
@@ -227,7 +276,7 @@ function ApplicationCard({
                         {app.student.profilePicture ? (
                             <img src={app.student.profilePicture} alt={app.student.name} className="w-11 h-11 rounded-full object-cover ring-2 ring-white shadow" />
                         ) : (
-                            <div className="w-11 h-11 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white text-sm font-bold ring-2 ring-white shadow">
+                            <div className="w-11 h-11 rounded-full bg-primary-600 flex items-center justify-center text-white text-sm font-bold ring-2 ring-white shadow">
                                 {getInitials(app.student.name)}
                             </div>
                         )}
@@ -318,9 +367,179 @@ function ApplicationCard({
                             <Video className="w-3 h-3" /> Schedule Interview
                         </button>
                     )}
+                    <button
+                        onClick={() => onViewDetails(app)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border border-surface-200 text-surface-600 hover:bg-surface-50 hover:border-surface-300 transition-all ml-auto"
+                    >
+                        <Eye className="w-3 h-3" /> View Details
+                    </button>
                 </div>
             </div>
         </div>
+    );
+}
+
+function ApplicationDetailModal({ app, detail, isLoading, onClose }: {
+    app: ApplicationWithStudent | null;
+    detail: any;
+    isLoading: boolean;
+    onClose: () => void;
+}) {
+    if (!app) return null;
+
+    const projects: any[] = detail?.projects || [];
+    const achievements: any[] = detail?.achievements || [];
+    const experiences: any[] = detail?.experiences || [];
+
+    return (
+        <Modal isOpen={true} onClose={onClose} title="Application Details" size="lg">
+            <div className="space-y-5">
+                {/* Student header */}
+                <div className="flex items-center gap-3 pb-4 border-b border-surface-100">
+                    <div className="w-11 h-11 rounded-full bg-primary-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
+                        {getInitials(app.student.name)}
+                    </div>
+                    <div>
+                        <p className="font-semibold text-surface-900">{app.student.name}</p>
+                        <p className="text-sm text-surface-500">{app.student.email}</p>
+                    </div>
+                    <StagePill stage={app.stage} />
+                </div>
+
+                {isLoading && (
+                    <div className="flex items-center justify-center py-8 text-surface-400 text-sm gap-2">
+                        <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                        Loading details…
+                    </div>
+                )}
+
+                {!isLoading && detail && (
+                    <>
+                        {/* Academic & Contact */}
+                        <div>
+                            <p className="text-xs font-semibold text-surface-400 uppercase tracking-widest mb-3">Academic & Contact</p>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
+                                {detail.degree && <div className="bg-surface-50 rounded-lg p-3"><p className="text-xs text-surface-400 mb-0.5">Degree</p><p className="font-medium text-surface-800">{detail.degree}</p></div>}
+                                {detail.branch && <div className="bg-surface-50 rounded-lg p-3"><p className="text-xs text-surface-400 mb-0.5">Branch</p><p className="font-medium text-surface-800">{detail.branch}</p></div>}
+                                {detail.academicYear && <div className="bg-surface-50 rounded-lg p-3"><p className="text-xs text-surface-400 mb-0.5">Year</p><p className="font-medium text-surface-800">{detail.academicYear}</p></div>}
+                                {detail.graduationYear && <div className="bg-surface-50 rounded-lg p-3"><p className="text-xs text-surface-400 mb-0.5">Graduation</p><p className="font-medium text-surface-800">{detail.graduationYear}</p></div>}
+                                {detail.cgpa != null && <div className="bg-surface-50 rounded-lg p-3"><p className="text-xs text-surface-400 mb-0.5">CGPA</p><p className="font-medium text-surface-800">{Number(detail.cgpa).toFixed(2)}</p></div>}
+                                <div className="bg-surface-50 rounded-lg p-3">
+                                    <p className="text-xs text-surface-400 mb-0.5">Backlogs</p>
+                                    <p className="font-medium text-surface-800">{detail.hasBacklogs ? `Yes (${detail.backlogCount || 0})` : 'No'}</p>
+                                </div>
+                                {detail.phoneNumber && <div className="bg-surface-50 rounded-lg p-3"><p className="text-xs text-surface-400 mb-0.5">Phone</p><p className="font-medium text-surface-800">{detail.phoneNumber}</p></div>}
+                                {detail.currentCity && <div className="bg-surface-50 rounded-lg p-3"><p className="text-xs text-surface-400 mb-0.5">City</p><p className="font-medium text-surface-800">{detail.currentCity}</p></div>}
+                            </div>
+                        </div>
+
+                        {/* Skills */}
+                        {detail.skills && (
+                            <div>
+                                <p className="text-xs font-semibold text-surface-400 uppercase tracking-widest mb-2">Skills</p>
+                                <p className="text-sm text-surface-700">{detail.skills}</p>
+                            </div>
+                        )}
+
+                        {/* Cover Letter */}
+                        {detail.coverLetter && (
+                            <div>
+                                <p className="text-xs font-semibold text-surface-400 uppercase tracking-widest mb-2">Cover Letter</p>
+                                <p className="text-sm text-surface-700 leading-relaxed whitespace-pre-line bg-surface-50 rounded-lg p-3">{detail.coverLetter}</p>
+                            </div>
+                        )}
+
+                        {/* Resume */}
+                        {detail.resumeFileId && (
+                            <div>
+                                <p className="text-xs font-semibold text-surface-400 uppercase tracking-widest mb-2">Resume</p>
+                                <a href={detail.resumeFileId} target="_blank" rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-2 text-sm text-primary-600 hover:text-primary-700 font-medium">
+                                    <ExternalLink size={14} /> View Resume
+                                </a>
+                            </div>
+                        )}
+
+                        {/* Projects */}
+                        <div>
+                            <p className="text-xs font-semibold text-surface-400 uppercase tracking-widest mb-3 flex items-center gap-1.5">
+                                <FolderOpen size={12} /> Projects {projects.length > 0 && <span className="text-surface-300 font-normal normal-case">({projects.length})</span>}
+                            </p>
+                            {projects.length === 0 ? (
+                                <p className="text-sm text-surface-400 italic">No projects added</p>
+                            ) : (
+                                <div className="space-y-3">
+                                    {projects.map((p: any, i: number) => (
+                                        <div key={i} className="rounded-lg border border-surface-200 bg-surface-50/50 p-3 space-y-1">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <p className="font-semibold text-sm text-surface-900">{p.title}</p>
+                                                {p.projectLink && (
+                                                    <a href={p.projectLink} target="_blank" rel="noopener noreferrer" className="text-primary-600 hover:text-primary-700 flex-shrink-0">
+                                                        <ExternalLink size={13} />
+                                                    </a>
+                                                )}
+                                            </div>
+                                            {p.technologies && <p className="text-xs text-primary-600 font-medium">{p.technologies}</p>}
+                                            {p.description && <p className="text-xs text-surface-600 leading-relaxed">{p.description}</p>}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Achievements */}
+                        <div>
+                            <p className="text-xs font-semibold text-surface-400 uppercase tracking-widest mb-3 flex items-center gap-1.5">
+                                <Trophy size={12} /> Achievements {achievements.length > 0 && <span className="text-surface-300 font-normal normal-case">({achievements.length})</span>}
+                            </p>
+                            {achievements.length === 0 ? (
+                                <p className="text-sm text-surface-400 italic">No achievements added</p>
+                            ) : (
+                                <div className="space-y-3">
+                                    {achievements.map((a: any, i: number) => (
+                                        <div key={i} className="rounded-lg border border-surface-200 bg-surface-50/50 p-3 space-y-1">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <p className="font-semibold text-sm text-surface-900">{a.title}</p>
+                                                {a.date && <span className="text-xs text-surface-400 flex-shrink-0">{a.date}</span>}
+                                            </div>
+                                            {a.description && <p className="text-xs text-surface-600 leading-relaxed">{a.description}</p>}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Experiences */}
+                        <div>
+                            <p className="text-xs font-semibold text-surface-400 uppercase tracking-widest mb-3 flex items-center gap-1.5">
+                                <Briefcase size={12} /> Experiences {experiences.length > 0 && <span className="text-surface-300 font-normal normal-case">({experiences.length})</span>}
+                            </p>
+                            {experiences.length === 0 ? (
+                                <p className="text-sm text-surface-400 italic">No experiences added</p>
+                            ) : (
+                                <div className="space-y-3">
+                                    {experiences.map((e: any, i: number) => (
+                                        <div key={i} className="rounded-lg border border-surface-200 bg-surface-50/50 p-3 space-y-1">
+                                            <p className="font-semibold text-sm text-surface-900">{e.role} <span className="font-normal text-surface-500">at {e.companyName}</span></p>
+                                            {(e.startDate || e.endDate) && (
+                                                <p className="text-xs text-surface-400">{e.startDate}{e.startDate && e.endDate ? ' – ' : ''}{e.endDate}</p>
+                                            )}
+                                            {e.description && <p className="text-xs text-surface-600 leading-relaxed">{e.description}</p>}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </>
+                )}
+
+                <div className="flex justify-end pt-2 border-t border-surface-100">
+                    <button onClick={onClose} className="px-4 py-2 text-sm font-medium text-surface-700 border border-surface-300 rounded-xl hover:bg-surface-50 transition-colors">
+                        Close
+                    </button>
+                </div>
+            </div>
+        </Modal>
     );
 }
 
@@ -349,8 +568,8 @@ function InterviewModal({
                 <input type="hidden" name="applicationId" value={app.$id} />
 
                 <div className="space-y-4">
-                    <div className="flex items-center gap-3 p-3 bg-surface-50 rounded-xl">
-                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white text-sm font-bold">
+                    <div className="flex items-center gap-3 p-3 bg-surface-50 rounded-lg">
+                        <div className="w-10 h-10 rounded-full bg-primary-600 flex items-center justify-center text-white text-sm font-bold">
                             {getInitials(app.student.name)}
                         </div>
                         <div>
@@ -367,8 +586,9 @@ function InterviewModal({
                                 name="scheduledAt"
                                 required
                                 className="w-full px-3 py-2 border border-surface-300 rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                                min={new Date().toISOString().slice(0, 16)}
+                                min={toDateTimeLocalInIST()}
                             />
+                            <p className="mt-1 text-xs text-surface-500">All interview times are in IST.</p>
                         </div>
                         <div>
                             <label className="block text-sm font-medium text-surface-700 mb-1">Format *</label>
@@ -454,9 +674,20 @@ export default function DriveApplicationsPage() {
 
     const [search, setSearch] = useState('');
     const [interviewApp, setInterviewApp] = useState<ApplicationWithStudent | null>(null);
+    const [detailApp, setDetailApp] = useState<ApplicationWithStudent | null>(null);
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [bulkStage, setBulkStage] = useState('');
     const [showBulkConfirm, setShowBulkConfirm] = useState(false);
+
+    const detailFetcher = useFetcher<{ applicationDetail?: any; error?: string }>();
+
+    const handleViewDetails = (app: ApplicationWithStudent) => {
+        setDetailApp(app);
+        const form = new FormData();
+        form.set('intent', 'get_application_details');
+        form.set('applicationId', app.$id);
+        detailFetcher.submit(form, { method: 'post' });
+    };
 
     const driveObj = (drive as any)?.data || drive as any;
     const driveTitle = driveObj?.title || 'Drive';
@@ -554,7 +785,7 @@ export default function DriveApplicationsPage() {
                 </div>
 
                 {/* Search + Bulk Actions */}
-                <div className="bg-white rounded-2xl border border-surface-200 p-4 mb-5">
+                <div className="bg-white rounded-lg border border-surface-200 p-4 mb-5">
                     <div className="flex flex-wrap items-center gap-3">
                         <div className="relative flex-1 min-w-48">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
@@ -623,6 +854,7 @@ export default function DriveApplicationsPage() {
                                 interview={(interviewByApplication as any)[app.$id]}
                                 onStageChange={() => {}}
                                 onScheduleInterview={setInterviewApp}
+                                onViewDetails={handleViewDetails}
                                 selected={selectedIds.has(app.$id)}
                                 onSelect={toggleSelect}
                             />
@@ -630,6 +862,14 @@ export default function DriveApplicationsPage() {
                     </div>
                 )}
             </div>
+
+            {/* Application Detail Modal */}
+            <ApplicationDetailModal
+                app={detailApp}
+                detail={(detailFetcher.data as any)?.applicationDetail}
+                isLoading={detailFetcher.state !== 'idle'}
+                onClose={() => setDetailApp(null)}
+            />
 
             {/* Interview Scheduler Modal */}
             <InterviewModal
