@@ -1,4 +1,5 @@
 import { ID, Query } from 'node-appwrite';
+import { stat, unlink } from 'node:fs/promises';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { InputFile } = require('node-appwrite/file');
 import { databases, storage } from '../config/appwrite';
@@ -12,6 +13,10 @@ import type {
 } from '../validators/course-section.schema';
 
 type SectionDoc = Record<string, any>;
+type SectionVideoUploadInput = {
+    videoFilePath?: string;
+    videoFileSize?: number;
+};
 
 const MAX_INLINE_VIDEO_BYTES = 500 * 1024 * 1024;
 
@@ -81,13 +86,38 @@ export class CourseSectionService {
         videoFileId?: string;
         videoFileName?: string;
         videoFileType?: string;
+        videoFilePath?: string;
+        videoFileSize?: number;
     }): Promise<string> {
         if (normalizeText(input.videoFileId)) {
             return normalizeText(input.videoFileId);
         }
 
-        const base64 = normalizeText(input.videoBase64);
+        const videoFilePath = normalizeText(input.videoFilePath);
         const fileName = normalizeText(input.videoFileName);
+        if (videoFilePath) {
+            const fileSize = input.videoFileSize ?? (await stat(videoFilePath)).size;
+            if (fileSize <= 0) {
+                throw new ValidationError('Invalid video payload');
+            }
+            if (fileSize > MAX_INLINE_VIDEO_BYTES) {
+                throw new ValidationError('Section videos must be under 500MB');
+            }
+
+            try {
+                const uploaded = await storage.createFile(
+                    this.videoBucketId,
+                    ID.unique(),
+                    InputFile.fromPath(videoFilePath, fileName || `section-video-${Date.now()}`),
+                );
+
+                return String(uploaded.$id || '');
+            } finally {
+                await unlink(videoFilePath).catch(() => {});
+            }
+        }
+
+        const base64 = normalizeText(input.videoBase64);
         if (!base64 || !fileName) {
             throw new ValidationError('A video file is required for this section');
         }
@@ -152,7 +182,7 @@ export class CourseSectionService {
         };
     }
 
-    async create(courseId: string, tenantId: string, input: CreateSectionInput): Promise<SectionDoc> {
+    async create(courseId: string, tenantId: string, input: CreateSectionInput & SectionVideoUploadInput): Promise<SectionDoc> {
         await this.getCourse(courseId, tenantId);
 
         const videoFileId = await this.uploadVideoFile(input);
@@ -183,12 +213,16 @@ export class CourseSectionService {
         sectionId: string,
         courseId: string,
         tenantId: string,
-        input: UpdateSectionInput,
+        input: UpdateSectionInput & SectionVideoUploadInput,
     ): Promise<SectionDoc> {
         const section = await this.getSectionDoc(sectionId, courseId, tenantId);
 
         let nextVideoFileId = normalizeText(section.videoFileId);
-        const hasReplacementUpload = normalizeText(input.videoBase64) || normalizeText(input.videoFileId);
+        const hasReplacementUpload = Boolean(
+            normalizeText(input.videoBase64)
+            || normalizeText(input.videoFileId)
+            || normalizeText(input.videoFilePath)
+        );
         if (hasReplacementUpload) {
             nextVideoFileId = await this.uploadVideoFile(input);
         }

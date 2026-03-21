@@ -5,8 +5,8 @@ const MAX_INLINE_VIDEO_BASE64_LENGTH = 800_000_000;
 export const createSectionSchema = z.object({
     title: z.string().trim().min(1, 'Section title is required').max(255),
     description: z.string().trim().max(4000).optional().default(''),
-    order: z.number().int().min(0).optional().default(0),
-    duration: z.number().int().min(0).optional().default(0),
+    order: z.coerce.number().int().min(0).optional().default(0),
+    duration: z.coerce.number().int().min(0).optional().default(0),
     videoFileId: z.string().trim().max(255).optional().default(''),
     videoFileName: z.string().trim().max(500).optional().default(''),
     videoFileType: z.string().trim().max(120).optional().default(''),
@@ -16,8 +16,8 @@ export const createSectionSchema = z.object({
 export const updateSectionSchema = z.object({
     title: z.string().trim().min(1).max(255).optional(),
     description: z.string().trim().max(4000).optional(),
-    order: z.number().int().min(0).optional(),
-    duration: z.number().int().min(0).optional(),
+    order: z.coerce.number().int().min(0).optional(),
+    duration: z.coerce.number().int().min(0).optional(),
     videoFileId: z.string().trim().max(255).optional(),
     videoFileName: z.string().trim().max(500).optional(),
     videoFileType: z.string().trim().max(120).optional(),

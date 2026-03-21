@@ -1,6 +1,7 @@
 ﻿import { Form, useActionData, useNavigation } from '@remix-run/react';
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
 import { json, redirect } from '@remix-run/node';
+import { withBasePath } from '@careernest/lib';
 import { getUserSession, createUserSession, logout } from '~/auth.server';
 import { Button, Input } from '@careernest/ui';
 import { Mail, Lock } from 'lucide-react';
@@ -12,7 +13,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (user) {
     // Only redirect to dashboard if session is fully valid (TPO/TPO Assistant + tenantId)
     if ((user.role === 'tpo' || user.role === 'tpo_assistant') && user.tenantId) {
-      return redirect('/dashboard');
+      return redirect(withBasePath('/dashboard'));
     }
     // Invalid/stale session — destroy it so we don't loop
     return logout(request);

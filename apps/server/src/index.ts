@@ -25,7 +25,6 @@ import analyticsRoutes from './routes/analytics.routes';
 import adminRoutes from './routes/admin.routes';
 import interviewRoutes from './routes/interview.routes';
 import interviewSignalRoutes from './routes/interview-signal.routes';
-import streamRoutes from './routes/stream.routes';
 import storageProxyRoutes from './routes/storage-proxy.routes';
 // Jobs
 import { registerEmailJobs } from './jobs/emailJob';
@@ -33,10 +32,15 @@ import { registerAnalyticsJobs } from './jobs/analyticsJob';
 import { registerCascadeDeleteJobs } from './jobs/cascadeDeleteJob';
 import { startInterviewReminderScheduler, stopInterviewReminderScheduler } from './jobs/interviewReminderJob';
 import { registerCleanupJobs } from './jobs/cleanupJob';
-import { registerFreeCoursesJobs } from './jobs/freeCoursesJob';
 import { jobQueue } from './jobs/queue';
 
 const app = express();
+const allowedOrigins = new Set(
+    env.APP_URLS
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean)
+);
 
 // Trust proxy headers when running behind a reverse proxy (e.g., nginx, ALB)
 app.set('trust proxy', 1);
@@ -48,7 +52,13 @@ app.use(helmet({
     crossOriginEmbedderPolicy: false,
 }));
 app.use(cors({
-    origin: env.APP_URL,
+    origin(origin, callback) {
+        if (!origin || allowedOrigins.has(origin)) {
+            callback(null, true);
+            return;
+        }
+        callback(new Error(`CORS origin not allowed: ${origin}`));
+    },
     credentials: true,
 }));
 app.use(express.json({ limit: '35mb' }));
@@ -128,7 +138,6 @@ app.use('/api/v1/analytics', analyticsRoutes);
 app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/interviews', interviewRoutes);
 app.use('/api/v1/interview-signal', interviewSignalRoutes);
-app.use('/api/v1/streams', streamRoutes);
 app.use('/api/v1/storage', storageProxyRoutes);
 
 // ─── 404 Handler ───
@@ -165,7 +174,6 @@ function registerBackgroundJobs() {
     registerAnalyticsJobs();
     registerCascadeDeleteJobs();
     registerCleanupJobs();
-    registerFreeCoursesJobs();
 }
 
 function startPeriodicJobScheduler() {
@@ -174,19 +182,7 @@ function startPeriodicJobScheduler() {
         jobQueue.add('cleanup-orphaned-files', {}).catch((err) => {
             logger.error({ err }, 'Failed to queue cleanup-orphaned-files job');
         });
-    }, 24 * 60 * 60 * 1000);
-
-    // Free courses bot: every 6 hours (first run after 5 minutes to let DB warm up)
-    setTimeout(() => {
-        jobQueue.add('post-free-courses', {}).catch((err) => {
-            logger.error({ err }, 'Failed to queue post-free-courses job');
-        });
-    }, 5 * 60 * 1000);
-    setInterval(() => {
-        jobQueue.add('post-free-courses', {}).catch((err) => {
-            logger.error({ err }, 'Failed to queue post-free-courses job');
-        });
-    }, 6 * 60 * 60 * 1000);
+    }, 1 * 60 * 60 * 1000);
 }
 
 if (env.NODE_ENV === 'test') {

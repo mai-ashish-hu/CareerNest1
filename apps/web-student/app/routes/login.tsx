@@ -1,6 +1,7 @@
 import { Form, useActionData, useNavigation } from '@remix-run/react';
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
 import { json, redirect } from '@remix-run/node';
+import { withBasePath } from '@careernest/lib';
 import { getUserSession, createUserSession, logout } from '~/auth.server';
 import { Button, Input } from '@careernest/ui';
 import { UserCircle, Lock } from 'lucide-react';
@@ -11,7 +12,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const { user } = await getUserSession(request);
   if (user) {
     if (user.role === 'student') {
-      return redirect('/dashboard');
+      return redirect(withBasePath('/dashboard'));
     }
     // Invalid/stale session — destroy it
     return logout(request);

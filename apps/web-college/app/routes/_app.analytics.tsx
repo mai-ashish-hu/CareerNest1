@@ -4,7 +4,7 @@ import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
 import { json, redirect } from '@remix-run/node';
 import { useLoaderData } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
-import { api } from '@careernest/lib';
+import { api, withBasePath } from '@careernest/lib';
 
 export const meta: MetaFunction = () => [{ title: 'Analytics – College – CareerNest' }];
 
@@ -52,7 +52,7 @@ function formatCTC(n: number): string {
 
 export async function loader({ request }: LoaderFunctionArgs) {
     const { token, user } = await requireUserSession(request);
-    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect('/login');
+    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect(withBasePath('/login'));
     const tenantId = user.tenantId;
 
     const [studentsRes, companiesRes, drivesRes, analyticsRes, coursesRes] = await Promise.all([

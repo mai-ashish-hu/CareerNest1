@@ -15,6 +15,13 @@ declare global {
             };
             /** Resolved tenant ID for the current request */
             tenantId?: string | null;
+            /** Temporary uploaded course-section video file */
+            uploadedVideoFile?: {
+                filepath: string;
+                originalFilename: string;
+                mimetype: string;
+                size: number;
+            };
         }
     }
 }

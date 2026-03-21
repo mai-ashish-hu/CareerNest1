@@ -9,10 +9,14 @@ import type { MetaFunction, LoaderFunctionArgs, ActionFunctionArgs } from '@remi
 import { json, redirect } from '@remix-run/node';
 import { useLoaderData, useFetcher, Link as RemixLink } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
-import { api } from '@careernest/lib';
+import { api, withBasePath } from '@careernest/lib';
 import type { Course } from '@careernest/shared';
 
 export const meta: MetaFunction = () => [{ title: 'Courses – College – CareerNest' }];
+
+function resolveApiOrigin(apiOrigin?: string | null) {
+    return (apiOrigin || window.location.origin).replace(/\/$/, '');
+}
 
 /** Extract YouTube video ID from various URL formats */
 function extractYouTubeId(url: string): string | null {
@@ -59,7 +63,7 @@ const COURSE_TYPE_CONFIG = {
 
 export async function loader({ request }: LoaderFunctionArgs) {
     const { token, user } = await requireUserSession(request);
-    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect('/login');
+    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect(withBasePath('/login'));
 
     const url = new URL(request.url);
     const type = url.searchParams.get('type') || '';
@@ -74,9 +78,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
     if (user.role === 'tpo_assistant' && user.department) {
         courses = courses.filter((c: Course) => !c.department || c.department === user.department);
     }
-
-    // Livestream is no longer shown in the Courses section.
-    courses = courses.filter((c: Course) => c.courseType !== 'livestream');
 
     return json({ courses, total: courses.length, currentType: type, userDepartment: user.department ?? null, isTpoAssistant: user.role === 'tpo_assistant' });
 }
@@ -126,7 +127,12 @@ export async function action({ request }: ActionFunctionArgs) {
             const courseRes = await api.courses.create(token, payload) as any;
             const courseId = courseRes.data?.$id || courseRes.$id;
             // Return courseId + token so the client can upload videos directly to the API
-            return json({ success: true, courseId, token });
+            return json({
+                success: true,
+                courseId,
+                token,
+                apiOrigin: process.env.API_URL ?? null,
+            });
         } catch (err: any) {
             return json({ error: err?.message || 'Failed to create course' }, { status: 500 });
         }
@@ -150,50 +156,6 @@ export async function action({ request }: ActionFunctionArgs) {
             return json({ error: err?.message }, { status: 500 });
         }
     }
-    // Stream management intents
-    if (intent === 'create_stream') {
-        const courseId = form.get('courseId') as string;
-        const title = form.get('streamTitle') as string;
-        const scheduledAt = form.get('scheduledAt') as string;
-        try {
-            await api.streams.create(token, {
-                courseId,
-                title,
-                scheduledAt: new Date(scheduledAt + '+05:30').toISOString(),
-                enableChat: true,
-            });
-            return json({ success: true });
-        } catch (err: any) {
-            return json({ error: err?.message || 'Failed to schedule stream' }, { status: 500 });
-        }
-    }
-    if (intent === 'start_stream') {
-        const streamId = form.get('streamId') as string;
-        try {
-            const result = await api.streams.start(token, streamId);
-            return json({ success: true, streamData: result });
-        } catch (err: any) {
-            return json({ error: err?.message }, { status: 500 });
-        }
-    }
-    if (intent === 'end_stream') {
-        const streamId = form.get('streamId') as string;
-        try {
-            await api.streams.end(token, streamId);
-            return json({ success: true });
-        } catch (err: any) {
-            return json({ error: err?.message }, { status: 500 });
-        }
-    }
-    if (intent === 'delete_stream') {
-        const streamId = form.get('streamId') as string;
-        try {
-            await api.streams.delete(token, streamId);
-            return json({ success: true });
-        } catch (err: any) {
-            return json({ error: err?.message }, { status: 500 });
-        }
-    }
     return json({ error: 'Unknown intent' }, { status: 400 });
 }
 
@@ -203,7 +165,7 @@ interface VideoBlock {
     id: string;
     title: string;
     description: string;
-    file: { name: string; type: string; base64: string } | null;
+    file: File | null;
     error: string;
     isConverting: boolean;
 }
@@ -234,17 +196,11 @@ function VideoBlockInput({
             onUpdate(block.id, { error: 'File too large. Max 500MB.' });
             return;
         }
-        onUpdate(block.id, { error: '', isConverting: true });
-        const reader = new FileReader();
-        reader.onload = () => {
-            const base64 = (reader.result as string).split(',')[1];
-            onUpdate(block.id, {
-                file: { name: file.name, type: file.type, base64 },
-                isConverting: false,
-            });
-        };
-        reader.onerror = () => onUpdate(block.id, { error: 'Failed to read file', isConverting: false });
-        reader.readAsDataURL(file);
+        onUpdate(block.id, {
+            error: '',
+            file,
+            isConverting: false,
+        });
     };
 
     return (
@@ -338,18 +294,21 @@ function CreateCourseModal({ onClose }: { onClose: () => void }) {
 
     // Upload a single video section via XHR with progress tracking
     const uploadOneSection = (
-        apiToken: string, courseId: string, block: VideoBlock, order: number
+        apiToken: string,
+        apiOrigin: string | null | undefined,
+        courseId: string,
+        block: VideoBlock,
+        order: number,
     ): Promise<void> => {
         return new Promise((resolve, reject) => {
             if (!block.file) { resolve(); return; }
-            const body = JSON.stringify({
-                title: block.title || `Lecture ${order + 1}`,
-                description: block.description || '',
-                order,
-                videoBase64: block.file.base64,
-                videoFileName: block.file.name,
-                videoFileType: block.file.type,
-            });
+            const body = new FormData();
+            body.set('title', block.title || `Lecture ${order + 1}`);
+            body.set('description', block.description || '');
+            body.set('order', String(order));
+            body.set('videoFile', block.file, block.file.name);
+            body.set('videoFileName', block.file.name);
+            body.set('videoFileType', block.file.type || 'application/octet-stream');
 
             const xhr = new XMLHttpRequest();
             xhr.upload.addEventListener('progress', (event) => {
@@ -363,8 +322,7 @@ function CreateCourseModal({ onClose }: { onClose: () => void }) {
                 else reject(new Error(`Section upload failed (${xhr.status})`));
             });
             xhr.addEventListener('error', () => reject(new Error('Network error')));
-            xhr.open('POST', `/api/v1/courses/${courseId}/sections`);
-            xhr.setRequestHeader('Content-Type', 'application/json');
+            xhr.open('POST', `${resolveApiOrigin(apiOrigin)}/api/v1/courses/${courseId}/sections`);
             xhr.setRequestHeader('Authorization', `Bearer ${apiToken}`);
             xhr.send(body);
         });
@@ -404,7 +362,13 @@ function CreateCourseModal({ onClose }: { onClose: () => void }) {
                     return;
                 }
 
-                const { courseId, token: apiToken } = createData;
+                const {
+                    courseId,
+                    token: apiToken,
+                    apiOrigin,
+                } = createData as { courseId: string; token: string; apiOrigin?: string | null };
+
+                let failedUploads = 0;
 
                 // Step 2: Upload each video one-by-one
                 for (let i = 0; i < videoBlocks.length; i++) {
@@ -413,17 +377,25 @@ function CreateCourseModal({ onClose }: { onClose: () => void }) {
 
                     setCurrentVideoIndex(i);
                     setCurrentVideoPct(0);
-                    const fileSizeMB = (block.file.base64.length * 0.75 / (1024 * 1024)).toFixed(0);
+                    const fileSizeMB = (block.file.size / (1024 * 1024)).toFixed(0);
                     setUploadStatus(`Uploading video ${i + 1}/${videoBlocks.length} — ${block.title || block.file.name} (${fileSizeMB} MB)`);
                     // Overall progress: each video is an equal slice
                     setUploadProgress(Math.round((i / videoBlocks.length) * 100));
 
                     try {
-                        await uploadOneSection(apiToken, courseId, block, i);
+                        await uploadOneSection(apiToken, apiOrigin, courseId, block, i);
+                        setUploadProgress(Math.round(((i + 1) / videoBlocks.length) * 100));
                     } catch (err: any) {
-                        // Continue uploading others even if one fails
+                        failedUploads += 1;
                         console.error(`Section ${i + 1} upload failed:`, err);
                     }
+                }
+
+                if (failedUploads > 0) {
+                    setUploadStatus('Course created, but some videos failed to upload.');
+                    setUploadError(`${failedUploads} lecture${failedUploads === 1 ? '' : 's'} failed to upload. Open the course after closing this dialog and re-add the missing lecture files.`);
+                    setUploading(false);
+                    return;
                 }
 
                 setUploadProgress(100);
@@ -652,6 +624,7 @@ function CourseCard({ course, onDelete }: { course: Course & { sectionCount?: nu
     const cfg = course.courseType === 'video' ? COURSE_TYPE_CONFIG.video : COURSE_TYPE_CONFIG.link;
     const { Icon } = cfg;
     const thumbnail = course.thumbnailUrl || getThumbnailFromContent(course.contentLink || '');
+    const courseId = (course as any).$id || (course as any).id || '';
     return (
         <div className="bg-white rounded-lg border border-gray-200 overflow-hidden hover:shadow-sm transition-all">
             <div className="relative h-32 bg-surface-100 flex items-center justify-center overflow-hidden">
@@ -683,7 +656,7 @@ function CourseCard({ course, onDelete }: { course: Course & { sectionCount?: nu
                 </div>
                 <div className="flex items-center gap-1 mt-3 pt-3 border-t border-gray-100">
                     <RemixLink
-                        to={`/view-courses/${course.$id}`}
+                        to={courseId ? `/view-courses/${courseId}` : '/view-courses'}
                         className="p-2 rounded-lg text-gray-400 hover:bg-blue-50 hover:text-blue-600 transition-colors"
                         title="View course"
                     >

@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { tenantController } from '../controllers/tenant.controller';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { tenantMiddleware } from '../middleware/tenant.middleware';
-import { requireSuperAdmin, requireTPO } from '../middleware/role.middleware';
+import { requireSuperAdmin, requireTPO, requireRole } from '../middleware/role.middleware';
 import { validate } from '../middleware/validate.middleware';
 import { auditLog } from '../middleware/audit.middleware';
 import { createTenantSchema, updateTenantSchema, createDepartmentSchema } from '../validators/tenant.schema';
@@ -35,7 +35,7 @@ router.get('/:id/departments', requireTPO, requireOwnTenant, tenantController.li
 router.post('/:id/departments', requireTPO, requireOwnTenant, validate(createDepartmentSchema), auditLog('DEPARTMENT_CREATE', 'department'), tenantController.createDepartment);
 router.delete('/:id/departments/:departmentId', requireTPO, requireOwnTenant, auditLog('DEPARTMENT_DELETE', 'department'), tenantController.deleteDepartment);
 router.get('/:id/students', requireTPO, requireOwnTenant, tenantController.listStudents);
-router.get('/:id', requireTPO, requireOwnTenant, tenantController.getById);
+router.get('/:id', requireRole('tpo', 'company'), requireOwnTenant, tenantController.getById);
 router.get('/:id/team', requireTPO, requireOwnTenant, tenantController.getTeamMembers);
 
 export default router;

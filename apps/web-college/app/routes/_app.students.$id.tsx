@@ -1,15 +1,16 @@
 import {
     ArrowLeft, ArrowUpRight, Award, BookOpenText, BriefcaseBusiness,
     Building2, Calendar, FolderKanban, GraduationCap, Hash, Mail,
-    MapPin, Phone, Star, Trophy, Users,
+    MapPin, Phone, Star, Trophy, Users, Eye, EyeOff,
 } from 'lucide-react';
 import { Badge, Card } from '@careernest/ui';
 import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
 import { json, redirect } from '@remix-run/node';
 import { useLoaderData, Link } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
-import { api } from '@careernest/lib';
+import { api, withBasePath } from '@careernest/lib';
 import { useEffect, useState } from 'react';
+import { InlineCertificateViewer } from '~/components/InlineCertificateViewer';
 
 export const meta: MetaFunction<typeof loader> = ({ data }) => {
     const name = (data as any)?.student?.name || 'Student';
@@ -18,7 +19,7 @@ export const meta: MetaFunction<typeof loader> = ({ data }) => {
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
     const { token, user } = await requireUserSession(request);
-    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect('/login');
+    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect(withBasePath('/login'));
 
     const studentId = params.id!;
     let student: any = null;
@@ -68,6 +69,11 @@ function stageLabel(stage: string) {
 
 function getInitials(name: string) {
     return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+}
+
+function CertificatePreviewToggle({ url, title }: { url?: string; title: string }) {
+    if (!url) return null;
+    return <InlineCertificateViewer url={url} title={title} className="mt-2" />;
 }
 
 function ProfileAvatar({ src, name }: { src: string; name: string }) {
@@ -273,16 +279,10 @@ export default function StudentProfile() {
                                         {exp.start || exp.startDate || '—'}{exp.end || exp.endDate ? ` – ${exp.end || exp.endDate}` : ' – Present'}
                                     </p>
                                     {exp.description && <p className="mt-2 text-sm leading-6 text-surface-500">{exp.description}</p>}
-                                    {exp.certificateUrl ? (
-                                        <a
-                                            href={exp.certificateUrl}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-surface-500 hover:text-primary-700"
-                                        >
-                                            View certificate <ArrowUpRight size={14} />
-                                        </a>
-                                    ) : null}
+                                    <CertificatePreviewToggle
+                                        url={exp.certificateUrl}
+                                        title={`${exp.role || exp.title || 'Experience'} certificate`}
+                                    />
                                 </div>
                             </div>
                         ))}
@@ -401,16 +401,10 @@ export default function StudentProfile() {
                                     {ach.date && (
                                         <p className="text-xs text-surface-400 mt-0.5">{formatDate(ach.date)}</p>
                                     )}
-                                    {ach.certificateUrl ? (
-                                        <a
-                                            href={ach.certificateUrl}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-surface-500 hover:text-primary-700"
-                                        >
-                                            View certificate <ArrowUpRight size={14} />
-                                        </a>
-                                    ) : null}
+                                    <CertificatePreviewToggle
+                                        url={ach.certificateUrl}
+                                        title={`${ach.title || 'Achievement'} certificate`}
+                                    />
                                 </div>
                             </div>
                         ))}

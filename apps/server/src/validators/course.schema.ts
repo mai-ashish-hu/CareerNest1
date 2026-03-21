@@ -27,14 +27,12 @@ const contentLinkField = z.string().trim().refine(
 export const createCourseSchema = z.object({
     name: z.string().min(2, 'Course name must be at least 2 characters').max(200),
     department: z.union([z.string().max(100), z.array(z.string().max(100))]).optional().default(''),
-    courseType: z.enum(['video', 'link', 'livestream']).default('link'),
+    courseType: z.enum(['video', 'link']).default('link'),
     contentLink: contentLinkField.optional().default(''),
     videoFileId: z.string().max(255).optional().default(''),
     videoFileName: z.string().max(500).optional().default(''),
     videoFileType: z.string().max(120).optional().default(''),
     videoBase64: z.string().max(MAX_INLINE_VIDEO_BASE64_LENGTH).optional().default(''),
-    streamUrl: z.union([z.string().url('Must be a valid URL'), z.literal('')]).optional().default(''),
-    streamStartTime: z.string().datetime({ offset: true }).optional().or(z.literal('')).default(''),
     thumbnailUrl: z.union([z.string().url('Must be a valid URL'), z.literal('')]).optional().default(''),
     instructor: z.string().max(255).optional().default(''),
     isPublished: z.boolean().optional().default(true),
@@ -46,8 +44,6 @@ export const updateCourseSchema = z.object({
     instructor: z.string().max(255).optional(),
     isPublished: z.boolean().optional(),
     contentLink: optionalUrl.optional(),
-    streamUrl: z.union([z.string().url(), z.literal('')]).optional(),
-    streamStartTime: z.string().datetime({ offset: true }).optional().or(z.literal('')),
     thumbnailUrl: z.union([z.string().url(), z.literal('')]).optional(),
 });
 

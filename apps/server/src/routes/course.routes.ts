@@ -6,6 +6,7 @@ import { requireTPOOrAssistant, requireAuthenticated } from '../middleware/role.
 import { requireTenantMatch } from '../middleware/permission.middleware';
 import { authenticatedRateLimiter } from '../middleware/rateLimit.middleware';
 import { validate } from '../middleware/validate.middleware';
+import { parseSectionMultipartForm } from '../middleware/course-section-upload.middleware';
 import { createCourseSchema, updateCourseSchema } from '../validators/course.schema';
 import { createSectionSchema, updateSectionSchema, reorderSectionsSchema } from '../validators/course-section.schema';
 import { sendChatMessageSchema } from '../validators/course-chat.schema';
@@ -38,10 +39,10 @@ router.delete('/:id', requireTPOOrAssistant, courseController.delete);
 // PUT    /courses/:id/sections/reorder    — reorder sections in bulk
 
 router.get('/:id/sections', requireAuthenticated, courseController.listSections);
-router.post('/:id/sections', requireTPOOrAssistant, validate(createSectionSchema), courseController.createSection);
+router.post('/:id/sections', requireTPOOrAssistant, parseSectionMultipartForm, validate(createSectionSchema), courseController.createSection);
 router.put('/:id/sections/reorder', requireTPOOrAssistant, validate(reorderSectionsSchema), courseController.reorderSections);
 router.get('/:id/sections/:sectionId', requireAuthenticated, courseController.getSection);
-router.patch('/:id/sections/:sectionId', requireTPOOrAssistant, validate(updateSectionSchema), courseController.updateSection);
+router.patch('/:id/sections/:sectionId', requireTPOOrAssistant, parseSectionMultipartForm, validate(updateSectionSchema), courseController.updateSection);
 router.delete('/:id/sections/:sectionId', requireTPOOrAssistant, courseController.deleteSection);
 
 // ─── Course Chat ────────────────────────────────────────────────────────────

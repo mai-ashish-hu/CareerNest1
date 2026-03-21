@@ -20,7 +20,6 @@ import {
     getProfileInitials,
     normalizeProfilePictureUrl,
 } from '~/utils/student-profile';
-import { InlineCertificateViewer } from '~/components/InlineCertificateViewer';
 
 function SectionCard({
     icon,
@@ -312,21 +311,15 @@ export function StudentProfileView({
                                             {item.description}
                                         </p>
                                         {item.certificateUrl ? (
-                                            <>
-                                                <a
-                                                    href={item.certificateUrl}
-                                                    target="_blank"
-                                                    rel="noreferrer"
-                                                    className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary-600 hover:text-primary-700"
-                                                >
-                                                    View certificate
-                                                    <ArrowUpRight size={14} />
-                                                </a>
-                                                <InlineCertificateViewer
-                                                    url={item.certificateUrl}
-                                                    title={`${item.title} certificate`}
-                                                />
-                                            </>
+                                            <a
+                                                href={item.certificateUrl}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary-600 hover:text-primary-700"
+                                            >
+                                                View certificate
+                                                <ArrowUpRight size={14} />
+                                            </a>
                                         ) : null}
                                     </div>
                                 ))}
@@ -368,10 +361,6 @@ export function StudentProfileView({
                                                         Certificate
                                                         <ArrowUpRight size={14} />
                                                     </a>
-                                                    <InlineCertificateViewer
-                                                        url={achievement.certificateUrl}
-                                                        title={`${achievement.title} certificate`}
-                                                    />
                                                 </div>
                                             ) : null}
                                         </div>

@@ -61,7 +61,7 @@ export interface UpdateApplicationStageInput {
     stage: ApplicationStage;
 }
 
-export type CourseType = 'video' | 'link' | 'livestream';
+export type CourseType = 'video' | 'link';
 
 export interface Course {
     $id: string;
@@ -72,8 +72,6 @@ export interface Course {
     contentLink?: string;
     videoFileId?: string;
     videoUrl?: string;       // Generated URL (returned by getById)
-    streamUrl?: string;
-    streamStartTime?: string;
     thumbnailUrl?: string;
     instructor?: string;
     isPublished: boolean;
@@ -90,8 +88,6 @@ export interface CreateCourseInput {
     videoFileName?: string;
     videoFileType?: string;
     videoBase64?: string;
-    streamUrl?: string;
-    streamStartTime?: string;
     thumbnailUrl?: string;
     instructor?: string;
     isPublished?: boolean;
@@ -107,26 +103,6 @@ export interface CourseSection {
     duration: number;
     videoFileId: string;
     videoUrl?: string | null;
-    $createdAt: string;
-    $updatedAt: string;
-}
-
-export type StreamStatus = 'scheduled' | 'live' | 'ended';
-
-export interface StreamSession {
-    $id: string;
-    courseId: string;
-    tenantId: string;
-    hostUserId: string;
-    title: string;
-    status: StreamStatus;
-    scheduledAt: string;
-    startedAt: string | null;
-    endedAt: string | null;
-    recordingFileId: string | null;
-    enableChat: boolean;
-    chatChannelId: string | null;
-    roomName: string;
     $createdAt: string;
     $updatedAt: string;
 }

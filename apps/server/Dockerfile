@@ -9,6 +9,15 @@ COPY packages/shared/package.json ./packages/shared/
 COPY packages/config/ ./packages/config/
 COPY apps/server/package.json ./apps/server/
 
+# python3/make/g++ are needed by node-gyp for any native addons.
+# Do NOT install vips-dev here: sharp detects it and tries a source build,
+# which fails without node-addon-api. Instead, tell sharp to use its own
+# prebuilt linux-musl binary (bundled libvips, no system deps required).
+RUN apk add --no-cache python3 make g++
+
+# Force sharp to use its prebuilt musl binary rather than building from source.
+ENV npm_config_sharp_ignore_global_libvips=1
+
 # Install dependencies
 RUN npm install --workspace=@careernest/server --include-workspace-root
 
@@ -24,6 +33,9 @@ RUN npm run build --workspace=@careernest/server
 FROM node:20-alpine AS runner
 
 WORKDIR /app
+
+# Same flag as builder: use prebuilt sharp musl binary.
+ENV npm_config_sharp_ignore_global_libvips=1
 
 # Copy from builder
 COPY --from=builder /app/ ./

@@ -10,7 +10,7 @@ import type { MetaFunction, LoaderFunctionArgs, ActionFunctionArgs } from '@remi
 import { json, redirect } from '@remix-run/node';
 import { useLoaderData, useFetcher, Link } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
-import { api } from '@careernest/lib';
+import { api, withBasePath } from '@careernest/lib';
 import type { ApplicationWithStudent, ApplicationStage, Interview } from '@careernest/shared';
 
 export const meta: MetaFunction<typeof loader> = ({ data }) => [
@@ -72,7 +72,7 @@ const VALID_TRANSITIONS: Record<string, string[]> = {
 export async function loader({ request, params }: LoaderFunctionArgs) {
     const { token, user } = await requireUserSession(request);
     if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) {
-        throw redirect('/login');
+        throw redirect(withBasePath('/login'));
     }
 
     const driveId = params.id!;

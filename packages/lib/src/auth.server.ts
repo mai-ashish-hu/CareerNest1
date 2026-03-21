@@ -1,5 +1,6 @@
 import { createCookieSessionStorage, redirect } from '@remix-run/node';
 import type { SessionUser } from './auth.types';
+import { normalizeBasePath, withBasePath } from './portal-path';
 
 /**
  * Factory that creates portal-specific auth helpers.
@@ -11,6 +12,7 @@ export function createAuthHelpers(portalId: string, options?: { maxAge?: number;
     if (!SESSION_SECRET || !SESSION_SECRET.trim()) {
         throw new Error('SESSION_SECRET must be configured for portal session cookies');
     }
+    const basePath = normalizeBasePath(process.env.APP_BASE_PATH);
 
     const sessionStorage = createCookieSessionStorage({
         cookie: {
@@ -49,7 +51,9 @@ export function createAuthHelpers(portalId: string, options?: { maxAge?: number;
         const session = await getSession(request);
         session.set('token', token);
         session.set('user', user);
-        return redirect(redirectTo, { headers: { 'Set-Cookie': await commitSession(session) } });
+        return redirect(withBasePath(redirectTo, basePath), {
+            headers: { 'Set-Cookie': await commitSession(session) },
+        });
     }
 
     async function getUserSession(request: Request) {
@@ -62,11 +66,11 @@ export function createAuthHelpers(portalId: string, options?: { maxAge?: number;
 
     async function requireUserSession(request: Request) {
         const { token, user } = await getUserSession(request);
-        if (!token || !user) throw redirect('/login');
+        if (!token || !user) throw redirect(withBasePath('/login', basePath));
 
         if (options?.allowedRoles && options.allowedRoles.length > 0) {
             if (!options.allowedRoles.includes(user.role)) {
-                throw redirect('/login');
+                throw redirect(withBasePath('/login', basePath));
             }
         }
         return { token, user };
@@ -74,7 +78,9 @@ export function createAuthHelpers(portalId: string, options?: { maxAge?: number;
 
     async function logout(request: Request) {
         const session = await getSession(request);
-        return redirect('/login', { headers: { 'Set-Cookie': await destroySession(session) } });
+        return redirect(withBasePath('/login', basePath), {
+            headers: { 'Set-Cookie': await destroySession(session) },
+        });
     }
 
     return { getSession, commitSession, destroySession, createUserSession, getUserSession, requireUserSession, logout };

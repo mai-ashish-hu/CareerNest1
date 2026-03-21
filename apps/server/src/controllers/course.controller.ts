@@ -9,7 +9,6 @@ import { parsePagination } from '../utils/pagination';
 import { NotFoundError, AppError, ForbiddenError } from '../utils/errors';
 import { streamAppwriteStorageFile } from '../utils/appwrite-storage-stream';
 import { courseSectionService } from '../services/course-section.service';
-import { streamingService } from '../services/streaming.service';
 import { courseChatService } from '../services/course-chat.service';
 import {
     buildSignedCourseVideoUrl,
@@ -35,8 +34,6 @@ export class CourseController {
                 videoFileName,
                 videoFileType,
                 videoBase64,
-                streamUrl,
-                streamStartTime,
                 thumbnailUrl,
                 instructor,
                 isPublished = true,
@@ -77,11 +74,6 @@ export class CourseController {
                 courseData.contentLink = contentLink || '';
             } else if (courseType === 'video') {
                 courseData.videoFileId = videoFileId;
-            } else if (courseType === 'livestream') {
-                courseData.streamUrl = streamUrl || '';
-                if (streamStartTime && streamStartTime !== '') {
-                    courseData.streamStartTime = streamStartTime;
-                }
             }
 
             if (thumbnailUrl && thumbnailUrl !== '') {
@@ -196,15 +188,6 @@ export class CourseController {
                 response.videoUrl = buildSignedCourseVideoUrl(course.videoFileId as string, req.tenantId!);
             }
 
-            // For livestream courses, surface upcoming/live stream sessions
-            if (course.courseType === 'livestream') {
-                try {
-                    response.streamSessions = await streamingService.listForCourse(req.params.id, req.tenantId!);
-                } catch {
-                    response.streamSessions = [];
-                }
-            }
-
             sendSuccess(res, response);
         } catch (error) {
             next(error);
@@ -229,8 +212,6 @@ export class CourseController {
                 instructor,
                 isPublished,
                 contentLink,
-                streamUrl,
-                streamStartTime,
                 thumbnailUrl,
             } = req.body;
 
@@ -240,8 +221,6 @@ export class CourseController {
             if (instructor !== undefined) updateData.instructor = instructor;
             if (isPublished !== undefined) updateData.isPublished = isPublished;
             if (contentLink !== undefined) updateData.contentLink = contentLink;
-            if (streamUrl !== undefined) updateData.streamUrl = streamUrl;
-            if (streamStartTime !== undefined) updateData.streamStartTime = streamStartTime || null;
             if (thumbnailUrl !== undefined) updateData.thumbnailUrl = thumbnailUrl;
 
             const updated = await databases.updateDocument(
@@ -282,15 +261,6 @@ export class CourseController {
                 // Non-fatal
             }
 
-            // Cascade: delete all stream sessions for livestream courses
-            if (course.courseType === 'livestream') {
-                try {
-                    await streamingService.deleteAllForCourse(req.params.id, req.tenantId!);
-                } catch {
-                    // Non-fatal if stream_sessions collection doesn't exist yet
-                }
-            }
-
             // Also delete the legacy top-level video file if it exists
             if (course.courseType === 'video' && course.videoFileId) {
                 try {
@@ -324,7 +294,17 @@ export class CourseController {
 
     async createSection(req: Request, res: Response, next: NextFunction) {
         try {
-            const section = await courseSectionService.create(req.params.id, req.tenantId!, req.body);
+            const section = await courseSectionService.create(req.params.id, req.tenantId!, {
+                ...req.body,
+                ...(req.uploadedVideoFile
+                    ? {
+                        videoFilePath: req.uploadedVideoFile.filepath,
+                        videoFileName: req.body.videoFileName || req.uploadedVideoFile.originalFilename,
+                        videoFileType: req.body.videoFileType || req.uploadedVideoFile.mimetype,
+                        videoFileSize: req.uploadedVideoFile.size,
+                    }
+                    : {}),
+            });
             sendCreated(res, section);
         } catch (error) {
             next(error);
@@ -350,7 +330,17 @@ export class CourseController {
                 req.params.sectionId,
                 req.params.id,
                 req.tenantId!,
-                req.body,
+                {
+                    ...req.body,
+                    ...(req.uploadedVideoFile
+                        ? {
+                            videoFilePath: req.uploadedVideoFile.filepath,
+                            videoFileName: req.body.videoFileName || req.uploadedVideoFile.originalFilename,
+                            videoFileType: req.body.videoFileType || req.uploadedVideoFile.mimetype,
+                            videoFileSize: req.uploadedVideoFile.size,
+                        }
+                        : {}),
+                },
             );
             sendSuccess(res, section);
         } catch (error) {

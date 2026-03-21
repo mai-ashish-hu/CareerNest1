@@ -4,7 +4,7 @@ import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
 import { json, redirect } from '@remix-run/node';
 import { useLoaderData, Link } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
-import { api } from '@careernest/lib';
+import { api, withBasePath } from '@careernest/lib';
 
 export const meta: MetaFunction<typeof loader> = ({ data }) => [
     { title: `${(data as any)?.announcement?.title || 'Announcement'} – CareerNest` },
@@ -19,7 +19,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         const res = await api.announcements.getById(token, id) as any;
         announcement = res.data || res;
     } catch {
-        throw redirect('/announcements');
+        throw redirect(withBasePath('/announcements'));
     }
 
     return json({ announcement });

@@ -5,7 +5,7 @@ import type { MetaFunction, LoaderFunctionArgs, ActionFunctionArgs } from '@remi
 import { json, redirect } from '@remix-run/node';
 import { useLoaderData, useFetcher, Link as RemixLink } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
-import { api } from '@careernest/lib';
+import { api, withBasePath } from '@careernest/lib';
 
 export const meta: MetaFunction = () => [{ title: 'Drives – College – CareerNest' }];
 
@@ -32,7 +32,7 @@ interface Drive {
 
 export async function loader({ request }: LoaderFunctionArgs) {
     const { token, user } = await requireUserSession(request);
-    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect('/login');
+    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect(withBasePath('/login'));
     const tenantId = user.tenantId;
     const url = new URL(request.url);
     const initialCompanyId = String(url.searchParams.get('companyId') || '');

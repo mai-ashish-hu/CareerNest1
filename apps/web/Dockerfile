@@ -30,10 +30,10 @@ COPY apps/web-college/ ./apps/web-college/
 COPY apps/web-student/ ./apps/web-student/
 COPY apps/web-company/ ./apps/web-company/
 
-RUN npm run build --workspace=@careernest/web-admin \
- && npm run build --workspace=@careernest/web-college \
- && npm run build --workspace=@careernest/web-student \
- && npm run build --workspace=@careernest/web-company
+RUN APP_BASE_PATH=/admin npm run build --workspace=@careernest/web-admin \
+ && APP_BASE_PATH=/college npm run build --workspace=@careernest/web-college \
+ && APP_BASE_PATH=/student npm run build --workspace=@careernest/web-student \
+ && APP_BASE_PATH=/company npm run build --workspace=@careernest/web-company
 
 FROM node:20-alpine AS runner
 

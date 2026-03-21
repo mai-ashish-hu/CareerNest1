@@ -1,10 +1,28 @@
 import dotenv from 'dotenv';
+import fs from 'fs';
 import path from 'path';
 
-// Try multiple .env locations for local dev and Docker
-dotenv.config({ path: path.resolve(process.cwd(), '.env') });
-dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+function loadDotenvFromAncestors(startDir: string) {
+    let currentDir = path.resolve(startDir);
+
+    while (true) {
+        const envPath = path.join(currentDir, '.env');
+        if (fs.existsSync(envPath)) {
+            dotenv.config({ path: envPath });
+        }
+
+        const parentDir = path.dirname(currentDir);
+        if (parentDir === currentDir) {
+            break;
+        }
+        currentDir = parentDir;
+    }
+}
+
+// Load the nearest .env first, then continue walking upwards so workspace and
+// repository-root execution both work in development and production.
+loadDotenvFromAncestors(process.cwd());
+loadDotenvFromAncestors(__dirname);
 
 function requiredEnv(name: string, value: string | undefined): string {
     if (!value || value.trim() === '') {
@@ -18,6 +36,7 @@ export const env = {
     NODE_ENV: process.env.NODE_ENV || 'development',
     PORT: parseInt(process.env.PORT || '4000', 10),
     APP_URL: process.env.APP_URL || 'http://localhost:5173',
+    APP_URLS: process.env.APP_URLS || process.env.APP_URL || 'http://localhost:5173',
 
     // Appwrite
     APPWRITE_ENDPOINT: process.env.APPWRITE_ENDPOINT || 'https://cloud.appwrite.io/v1',

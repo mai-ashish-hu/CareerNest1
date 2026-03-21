@@ -33,7 +33,7 @@ Built as a monorepo with **4 role-based web portals**, a **shared Express.js API
 | **Auth** | JWT (server-signed) + Appwrite Auth |
 | **Email** | Nodemailer (SMTP) |
 | **Package Manager** | npm workspaces (monorepo) |
-| **Deployment** | Docker Compose + Nginx reverse proxy |
+| **Deployment** | Docker Compose + Nginx reverse proxy, or split deployment (Vercel frontends + DigitalOcean API/Redis) |
 
 ---
 
@@ -84,16 +84,21 @@ cp .env.example .env
 Required `.env` variables:
 
 ```env
+API_URL=http://localhost:4000
+APP_URLS=http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004
 APPWRITE_ENDPOINT=https://cloud.appwrite.io/v1
 APPWRITE_PROJECT_ID=your_project_id
 APPWRITE_API_KEY=your_api_key
 APPWRITE_DATABASE_ID=careernest_db
+SESSION_SECRET=your-session-secret
 JWT_SECRET=your-strong-secret
 ```
 
+`API_URL` is required by Remix loaders/actions in the web apps. `APP_URLS` is the backend CORS allow-list and should contain every deployed frontend origin.
+
 ### 3. Set Up Appwrite
 
-Follow [MANUAL-SETUP.md](MANUAL-SETUP.md) to create the database, 10 collections, storage bucket, and super admin user in Appwrite.
+Follow [MANUAL-SETUP.md](MANUAL-SETUP.md) to create the required database, collections, storage buckets, and super admin user in Appwrite.
 
 ### 4. Run Development Servers
 
@@ -132,6 +137,22 @@ This spins up 6 containers:
 | `careernest-nginx` | **80** | Reverse proxy (all above) |
 
 Access at `http://localhost` — defaults to Student Portal.
+
+### 6. Split Deployment
+
+You can also deploy:
+
+- Frontends (`web-admin`, `web-college`, `web-student`, `web-company`) as separate Vercel projects
+- Backend API + Redis on DigitalOcean
+- Appwrite as a separate managed or self-hosted service
+
+For this topology:
+
+- Set `API_URL` in each frontend project to your public backend URL
+- Set `APP_URLS` in the backend to a comma-separated list of all frontend origins
+- Keep `APP_BASE_PATH=/` on Vercel projects
+- Set portal-specific `APP_BASE_PATH` only when serving all portals behind one shared Nginx host (`/admin`, `/college`, `/student`, `/company`)
+- Course videos and student asset uploads now go directly to the backend API instead of through frontend functions
 
 ---
 

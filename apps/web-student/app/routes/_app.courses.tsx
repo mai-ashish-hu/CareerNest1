@@ -49,7 +49,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         `limit=100${type ? `&courseType=${type}` : ''}`
     ).catch(() => ({ data: [], total: 0 })) as any;
 
-    const courses: (Course & { sectionCount?: number })[] = (coursesRes.data || []).filter((c: Course) => c.isPublished !== false && c.courseType !== 'livestream');
+    const courses: (Course & { sectionCount?: number })[] = (coursesRes.data || []).filter((c: Course) => c.isPublished !== false);
     return json({ courses, total: courses.length, currentType: type });
 }
 
@@ -57,6 +57,7 @@ function CourseCard({ course }: { course: Course & { sectionCount?: number } }) 
     const cfg = course.courseType === 'video' ? COURSE_TYPE_CONFIG.video : COURSE_TYPE_CONFIG.link;
     const { Icon } = cfg;
     const navigate = useNavigate();
+    const courseId = (course as any).$id || (course as any).id || '';
 
     const isMultiLink = course.courseType === 'link' && course.contentLink?.trim().startsWith('[');
 
@@ -66,7 +67,7 @@ function CourseCard({ course }: { course: Course & { sectionCount?: number } }) 
             window.open(course.contentLink, '_blank');
         } else {
             // Multi-link and video courses navigate to detail page
-            navigate(`/view-courses/${course.$id}`);
+            navigate(courseId ? `/view-courses/${courseId}` : '/courses');
         }
     };
 
@@ -180,7 +181,7 @@ export default function StudentCoursesPage() {
             ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                     {filtered.map(course => (
-                        <CourseCard key={course.$id} course={course} />
+                        <CourseCard key={(course as any).$id || (course as any).id} course={course} />
                     ))}
                 </div>
             )}

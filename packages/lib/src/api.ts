@@ -1,7 +1,16 @@
-// Server-side (Docker/Node): use API_URL env var; Client-side (browser): use relative path
-const API_BASE = (typeof process !== 'undefined' && process.env?.API_URL)
-    ? `${process.env.API_URL}/api/v1`
-    : '/api/v1';
+// Server-side (SSR/Node): use API_URL env var (can be docker-internal or public DO URL).
+// Client-side (browser): use VITE_API_URL injected at Vite build time (must be the public
+// backend URL, e.g. https://api.yourdomain.com). Falls back to '' so relative /api/v1 paths
+// work when the backend is proxied through the same origin (local dev, docker-compose).
+const API_BASE = (() => {
+    if (typeof window === 'undefined') {
+        // Node.js / Remix SSR — server-to-server call
+        return `${process.env.API_URL ?? ''}/api/v1`;
+    }
+    // Browser — use build-time injected public URL
+    const viteUrl = (import.meta as any).env?.VITE_API_URL ?? '';
+    return `${viteUrl}/api/v1`;
+})();
 
 interface FetchOptions extends RequestInit { token?: string; }
 
@@ -115,16 +124,6 @@ export const api = {
         // Chat
         listChatMessages: (token: string, courseId: string, params?: string) => apiFetch(`/courses/${courseId}/chat${params ? `?${params}` : ''}`, { token }),
         sendChatMessage: (token: string, courseId: string, data: unknown) => apiFetch(`/courses/${courseId}/chat`, { method: 'POST', body: JSON.stringify(data), token }),
-    },
-    streams: {
-        list: (token: string, params?: string) => apiFetch(`/streams${params ? `?${params}` : ''}`, { token }),
-        getById: (token: string, id: string) => apiFetch(`/streams/${id}`, { token }),
-        create: (token: string, data: unknown) => apiFetch('/streams', { method: 'POST', body: JSON.stringify(data), token }),
-        update: (token: string, id: string, data: unknown) => apiFetch(`/streams/${id}`, { method: 'PATCH', body: JSON.stringify(data), token }),
-        delete: (token: string, id: string) => apiFetch(`/streams/${id}`, { method: 'DELETE', token }),
-        start: (token: string, id: string) => apiFetch(`/streams/${id}/start`, { method: 'POST', token }),
-        end: (token: string, id: string) => apiFetch(`/streams/${id}/end`, { method: 'POST', token }),
-        join: (token: string, id: string, displayName?: string) => apiFetch(`/streams/${id}/join`, { method: 'POST', body: JSON.stringify({ displayName: displayName || 'Viewer' }), token }),
     },
     interviews: {
         list: (token: string, params?: string) => apiFetch(`/interviews${params ? `?${params}` : ''}`, { token }),

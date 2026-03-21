@@ -1,15 +1,16 @@
 import {
     ArrowLeft, ArrowUpRight, Award, BookOpenText, BriefcaseBusiness,
     Building2, Calendar, FolderKanban, GraduationCap, Hash,
-    Mail, MapPin, Phone, Star, Trophy,
+    Mail, MapPin, Phone, Star, Trophy, Eye, EyeOff,
 } from 'lucide-react';
 import { Badge, Card } from '@careernest/ui';
 import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
 import { json, redirect } from '@remix-run/node';
 import { useLoaderData, Link } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
-import { api } from '@careernest/lib';
+import { api, withBasePath } from '@careernest/lib';
 import { useEffect, useState } from 'react';
+import { InlineCertificateViewer } from '~/components/InlineCertificateViewer';
 
 export const meta: MetaFunction<typeof loader> = ({ data }) => {
     const name = (data as any)?.student?.name || 'Profile';
@@ -20,7 +21,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const { token } = await requireUserSession(request);
     const url = new URL(request.url);
     const sid = url.searchParams.get('sid');
-    if (!sid) return redirect('/network');
+    if (!sid) return redirect(withBasePath('/network'));
 
     let student: any = null;
     let profile: any = null;
@@ -30,7 +31,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         profile = res.data || res;
         student = profile?.summary || profile;
     } catch {
-        throw redirect('/network');
+        throw redirect(withBasePath('/network'));
     }
 
     return json({ student, profile, sid });
@@ -61,6 +62,11 @@ function ProfileAvatar({ src, name }: { src: string; name: string }) {
 function formatDate(d: string | null | undefined) {
     if (!d) return '—';
     return new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function CertificatePreviewToggle({ url, title }: { url?: string; title: string }) {
+    if (!url) return null;
+    return <InlineCertificateViewer url={url} title={title} className="mt-2" />;
 }
 
 export default function ViewProfile() {
@@ -145,6 +151,10 @@ export default function ViewProfile() {
                                     <p className="text-xs text-surface-400 mt-0.5">
                                         {exp.start || exp.startDate || '—'}{(exp.end || exp.endDate) ? ` – ${exp.end || exp.endDate}` : ' – Present'}
                                     </p>
+                                    <CertificatePreviewToggle
+                                        url={exp.certificateUrl}
+                                        title={`${exp.role || exp.title || 'Experience'} certificate`}
+                                    />
                                 </div>
                             </div>
                         ))}
@@ -218,6 +228,10 @@ export default function ViewProfile() {
                                     <h3 className="font-semibold text-surface-900 text-sm">{ach.title || '—'}</h3>
                                     {ach.description && <p className="mt-1 text-sm text-surface-500">{ach.description}</p>}
                                     {ach.date && <p className="text-xs text-surface-400 mt-0.5">{formatDate(ach.date)}</p>}
+                                    <CertificatePreviewToggle
+                                        url={ach.certificateUrl}
+                                        title={`${ach.title || 'Achievement'} certificate`}
+                                    />
                                 </div>
                             </div>
                         ))}

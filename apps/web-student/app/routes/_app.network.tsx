@@ -9,6 +9,8 @@ import { api } from '@careernest/lib';
 import { requireUserSession } from '~/auth.server';
 import { getProfileInitials } from '~/utils/student-profile';
 
+type NetworkStudent = StudentDirectoryItem;
+
 export const meta: MetaFunction = () => [{ title: 'Network – Student – CareerNest' }];
 
 export async function loader({ request }: LoaderFunctionArgs) {
@@ -88,7 +90,7 @@ function DirectoryAvatar({ student }: { student: StudentDirectoryItem }) {
 
 export default function StudentNetwork() {
     const { students, total, page, limit, query, hasSearch, error } = useLoaderData<typeof loader>() as {
-        students: StudentDirectoryItem[];
+        students: NetworkStudent[];
         total: number;
         page: number;
         limit: number;
@@ -198,7 +200,7 @@ export default function StudentNetwork() {
                                         prefetch="intent"
                                         className="font-medium text-primary-600 hover:text-primary-700 flex items-center gap-1"
                                     >
-                                        View <ArrowRight size={12} />
+                                        View Profile <ArrowRight size={12} />
                                     </Link>
                                 </div>
                             </div>

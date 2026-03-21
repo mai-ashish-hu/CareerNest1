@@ -1,4 +1,4 @@
-import type { ChangeEvent, ReactNode } from 'react';
+import type { ChangeEvent, FormEvent, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type {
     StudentAchievement,
@@ -10,6 +10,8 @@ import type {
 import { Badge, Button, Card, Input, Textarea } from '@careernest/ui';
 import {
     CheckCircle2,
+    Eye,
+    EyeOff,
     Lock,
     PencilLine,
     Plus,
@@ -20,8 +22,8 @@ import {
 } from 'lucide-react';
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
 import { json, redirect } from '@remix-run/node';
-import { useActionData, useLoaderData, useNavigation, useNavigate } from '@remix-run/react';
-import { api, ApiClientError } from '@careernest/lib';
+import { useActionData, useLoaderData, useNavigation, useNavigate, useSubmit } from '@remix-run/react';
+import { api, ApiClientError, withBasePath } from '@careernest/lib';
 import { StudentProfileView } from '~/components/StudentProfileView';
 import { InlineCertificateViewer } from '~/components/InlineCertificateViewer';
 import { requireUserSession } from '~/auth.server';
@@ -50,6 +52,12 @@ type UploadProfileAssetResponse = {
     };
 };
 
+type PortalUploadConfigResponse = {
+    token?: string;
+    apiOrigin?: string | null;
+    error?: string;
+};
+
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const;
 const MAX_PROFILE_PHOTO_BYTES = 8 * 1024 * 1024;
 
@@ -65,6 +73,10 @@ const DEFAULT_PROFILE: EditableStudentProfile = {
     experience: [],
     projects: [],
 };
+
+function resolveApiOrigin(apiOrigin?: string | null) {
+    return (apiOrigin || window.location.origin).replace(/\/$/, '');
+}
 
 async function fileToBase64(file: File): Promise<string> {
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -152,7 +164,7 @@ export async function action({ request }: ActionFunctionArgs) {
         }
 
         await api.students.updateMyProfile(token, payload);
-        return redirect('/profile?saved=1');
+        return redirect(withBasePath('/profile?saved=1'));
     } catch (error) {
         const message = error instanceof ApiClientError ? error.message : 'Unable to save profile right now.';
         return json<ActionData>({ error: message }, { status: 400 });
@@ -317,6 +329,11 @@ function EditingSidebar({
     );
 }
 
+function CertificatePreviewToggle({ url, title }: { url: string; title: string }) {
+    if (!url) return null;
+    return <InlineCertificateViewer url={url} title={title} className="mt-2" />;
+}
+
 export default function Profile() {
     const { profile, saved } = useLoaderData<typeof loader>() as {
         profile: StudentProfileResponse | null;
@@ -325,7 +342,10 @@ export default function Profile() {
     const actionData = useActionData<typeof action>() as ActionData | undefined;
     const navigation = useNavigation();
     const navigate = useNavigate();
-    const isSaving = navigation.state === 'submitting';
+    const submit = useSubmit();
+    const [isUploadingAssets, setIsUploadingAssets] = useState(false);
+    const [clientUploadError, setClientUploadError] = useState<string | null>(null);
+    const isSaving = navigation.state === 'submitting' || isUploadingAssets;
 
     const [form, setForm] = useState<EditableStudentProfile>(
         profile ? buildEditableProfile(profile) : DEFAULT_PROFILE
@@ -499,6 +519,127 @@ export default function Profile() {
         setIsEditing(false);
     };
 
+    const fetchUploadConfig = async (): Promise<{ token: string; apiOrigin?: string | null }> => {
+        const response = await fetch(new URL('../api/auth-token', window.location.href).toString(), {
+            credentials: 'same-origin',
+        });
+        const result = await response.json() as PortalUploadConfigResponse;
+        if (!response.ok || !result.token) {
+            throw new Error(result.error || 'Unable to authorize file upload right now.');
+        }
+        return { token: result.token, apiOrigin: result.apiOrigin };
+    };
+
+    const uploadProfileAssetDirect = async (
+        uploadConfig: { token: string; apiOrigin?: string | null },
+        assetType: 'profile_photo' | 'certificate',
+        file: File,
+    ): Promise<string> => {
+        const response = await fetch(`${resolveApiOrigin(uploadConfig.apiOrigin)}/api/v1/students/me/profile/upload`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${uploadConfig.token}`,
+            },
+            body: JSON.stringify({
+                assetType,
+                fileName: file.name,
+                fileType: file.type || 'application/octet-stream',
+                fileBase64: await fileToBase64(file),
+            }),
+        });
+
+        const result = await response.json() as UploadProfileAssetResponse & {
+            error?: { message?: string };
+        };
+
+        if (!response.ok || !result.data?.fileUrl) {
+            throw new Error(result.error?.message || 'Unable to upload file right now.');
+        }
+
+        return result.data.fileUrl;
+    };
+
+    const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        setClientUploadError(null);
+        setIsUploadingAssets(true);
+
+        const formElement = event.currentTarget;
+        const formData = new FormData(formElement);
+
+        const nextForm: EditableStudentProfile = {
+            ...form,
+            skills: [...form.skills],
+            achievements: form.achievements.map((item) => ({ ...item })),
+            education: form.education.map((item) => ({ ...item })),
+            experience: form.experience.map((item) => ({ ...item })),
+            projects: form.projects.map((item) => ({
+                ...item,
+                technologiesUsed: [...item.technologiesUsed],
+            })),
+        };
+
+        try {
+            const uploadConfig = await fetchUploadConfig();
+
+            const profilePictureFile = formData.get('profilePictureFile');
+            if (profilePictureFile instanceof File && profilePictureFile.size > 0) {
+                nextForm.profilePicture = await uploadProfileAssetDirect(
+                    uploadConfig,
+                    'profile_photo',
+                    profilePictureFile,
+                );
+            }
+
+            for (let index = 0; index < nextForm.achievements.length; index += 1) {
+                const file = formData.get(`achievementCertificateFile-${index}`);
+                if (file instanceof File && file.size > 0) {
+                    nextForm.achievements[index].certificateUrl = await uploadProfileAssetDirect(
+                        uploadConfig,
+                        'certificate',
+                        file,
+                    );
+                }
+            }
+
+            for (let index = 0; index < nextForm.experience.length; index += 1) {
+                const file = formData.get(`experienceCertificateFile-${index}`);
+                if (file instanceof File && file.size > 0) {
+                    nextForm.experience[index].certificateUrl = await uploadProfileAssetDirect(
+                        uploadConfig,
+                        'certificate',
+                        file,
+                    );
+                }
+            }
+
+            formData.set('profilePicture', nextForm.profilePicture);
+            formData.set('skillsJson', JSON.stringify(nextForm.skills));
+            formData.set('achievementsJson', JSON.stringify(nextForm.achievements));
+            formData.set('educationJson', JSON.stringify(nextForm.education));
+            formData.set('experienceJson', JSON.stringify(nextForm.experience));
+            formData.set('projectsJson', JSON.stringify(nextForm.projects));
+
+            formData.delete('profilePictureFile');
+            for (let index = 0; index < nextForm.achievements.length; index += 1) {
+                formData.delete(`achievementCertificateFile-${index}`);
+            }
+            for (let index = 0; index < nextForm.experience.length; index += 1) {
+                formData.delete(`experienceCertificateFile-${index}`);
+            }
+
+            setForm(nextForm);
+            submit(formData, { method: 'post', encType: 'multipart/form-data' });
+        } catch (error) {
+            setClientUploadError(
+                error instanceof Error ? error.message : 'Unable to save profile right now.',
+            );
+        } finally {
+            setIsUploadingAssets(false);
+        }
+    };
+
     return (
         <div className="space-y-6 animate-fade-in">
             {/* Page header with actions */}
@@ -544,14 +685,14 @@ export default function Profile() {
                 </div>
             )}
 
-            {actionData?.error && (
+            {(clientUploadError || actionData?.error) && (
                 <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
-                    {actionData.error}
+                    {clientUploadError || actionData?.error}
                 </div>
             )}
 
             {isEditing ? (
-                <form id={formId} method="post" encType="multipart/form-data" className="space-y-4 sm:space-y-6">
+                <form id={formId} method="post" encType="multipart/form-data" onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
                     <input type="hidden" name="profilePicture" value={form.profilePicture} />
                     <input type="hidden" name="skillsJson" value={JSON.stringify(form.skills)} />
                     <input type="hidden" name="achievementsJson" value={JSON.stringify(form.achievements)} />
@@ -754,20 +895,10 @@ export default function Profile() {
                                             in your certificates bucket.
                                         </p>
                                         {achievement.certificateUrl ? (
-                                            <div className="mt-2">
-                                                <a
-                                                    href={achievement.certificateUrl}
-                                                    target="_blank"
-                                                    rel="noreferrer"
-                                                    className="inline-flex text-sm font-medium text-primary-700 hover:text-primary-800"
-                                                >
-                                                    View current certificate
-                                                </a>
-                                                <InlineCertificateViewer
-                                                    url={achievement.certificateUrl}
-                                                    title={`${achievement.title || 'Achievement'} certificate`}
-                                                />
-                                            </div>
+                                            <CertificatePreviewToggle
+                                                url={achievement.certificateUrl}
+                                                title={`${achievement.title || 'Achievement'} certificate`}
+                                            />
                                         ) : null}
                                         <div className="mt-4">
                                             <Textarea
@@ -905,20 +1036,10 @@ export default function Profile() {
                                             Certificate supports both direct link and file upload.
                                         </p>
                                         {experience.certificateUrl ? (
-                                            <div className="mt-2">
-                                                <a
-                                                    href={experience.certificateUrl}
-                                                    target="_blank"
-                                                    rel="noreferrer"
-                                                    className="inline-flex text-sm font-medium text-primary-700 hover:text-primary-800"
-                                                >
-                                                    View current certificate
-                                                </a>
-                                                <InlineCertificateViewer
-                                                    url={experience.certificateUrl}
-                                                    title={`${experience.title || 'Experience'} certificate`}
-                                                />
-                                            </div>
+                                            <CertificatePreviewToggle
+                                                url={experience.certificateUrl}
+                                                title={`${experience.title || 'Experience'} certificate`}
+                                            />
                                         ) : null}
                                         <div className="mt-4">
                                             <Textarea label="Description" value={experience.description} onChange={(event) => updateItem('experience', index, 'description', event.target.value)} />

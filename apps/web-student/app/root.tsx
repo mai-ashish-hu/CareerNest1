@@ -1,4 +1,4 @@
-﻿import { Links, Meta, Outlet, Scripts, ScrollRestoration, isRouteErrorResponse, useRouteError } from '@remix-run/react';
+﻿import { Link, Links, Meta, Outlet, Scripts, ScrollRestoration, isRouteErrorResponse, useRouteError } from '@remix-run/react';
 import type { LinksFunction, MetaFunction } from '@remix-run/node';
 import stylesheet from './tailwind.css?url';
 
@@ -46,12 +46,12 @@ export function ErrorBoundary() {
                             : 'An unexpected error occurred. Please try again or contact support if the issue persists.'}
                     </p>
                     <div className="flex items-center justify-center gap-3">
-                        <a href="/dashboard" className="px-5 py-2.5 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors text-sm font-medium">
+                        <Link to="/dashboard" className="px-5 py-2.5 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors text-sm font-medium">
                             Go to Dashboard
-                        </a>
-                        <a href="/" className="px-5 py-2.5 border border-surface-200 text-surface-600 rounded-xl hover:bg-surface-50 transition-colors text-sm font-medium">
+                        </Link>
+                        <Link to="/" className="px-5 py-2.5 border border-surface-200 text-surface-600 rounded-xl hover:bg-surface-50 transition-colors text-sm font-medium">
                             Home
-                        </a>
+                        </Link>
                     </div>
                 </div>
                 <Scripts />

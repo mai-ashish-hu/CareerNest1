@@ -5,13 +5,13 @@ import { json, redirect } from '@remix-run/node';
 import { useLoaderData, useFetcher } from '@remix-run/react';
 import { useEffect, useRef, useState } from 'react';
 import { requireUserSession } from '~/auth.server';
-import { api } from '@careernest/lib';
+import { api, withBasePath } from '@careernest/lib';
 
 export const meta: MetaFunction = () => [{ title: 'Campus Chat – CareerNest' }];
 
 export async function loader({ request }: LoaderFunctionArgs) {
     const { token, user } = await requireUserSession(request);
-    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect('/login');
+    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect(withBasePath('/login'));
 
     const url = new URL(request.url);
     const channelId = url.searchParams.get('channel') || '';
@@ -31,7 +31,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
 export async function action({ request }: ActionFunctionArgs) {
     const { token, user } = await requireUserSession(request);
-    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect('/login');
+    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect(withBasePath('/login'));
 
     const formData = await request.formData();
     const intent = formData.get('intent');
@@ -136,22 +136,35 @@ export default function CampusChat() {
                             <EmptyState icon={<MessageSquare size={28} />} title="No messages yet" description="Be the first to say something!" />
                         </div>
                     ) : (
-                        messages.map((msg: any, i: number) => (
-                            <div key={msg.$id || i} className="flex items-start gap-3">
-                                <div className="h-8 w-8 rounded-full bg-primary-100 text-primary-700 text-xs font-bold flex items-center justify-center shrink-0 uppercase">
-                                    {(msg.senderEmail || msg.senderId || '?')[0]}
-                                </div>
-                                <div>
-                                    <div className="flex items-baseline gap-2">
-                                        <span className="text-xs font-semibold text-surface-700">{msg.senderEmail || msg.senderId || 'Unknown'}</span>
-                                        {msg.$createdAt && (
-                                            <span className="text-xs text-surface-400">{new Date(msg.$createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                                        )}
+                        messages.map((msg: any, i: number) => {
+                            const senderName = msg.sender?.name || msg.senderName || msg.senderEmail || msg.senderId || 'Unknown';
+                            const msgInitials = senderName.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2) || '?';
+                            const timestamp = msg.createdAt || msg.$createdAt;
+                            return (
+                                <div key={msg.id || msg.$id || i} className="flex items-start gap-3">
+                                    {msg.sender?.profilePicture ? (
+                                        <img src={msg.sender.profilePicture} alt={senderName} crossOrigin="anonymous"
+                                            className="h-8 w-8 rounded-full object-cover shrink-0" />
+                                    ) : (
+                                        <div className="h-8 w-8 rounded-full bg-primary-100 text-primary-700 text-xs font-bold flex items-center justify-center shrink-0 uppercase">
+                                            {msgInitials}
+                                        </div>
+                                    )}
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-baseline gap-2">
+                                            <span className="text-xs font-semibold text-surface-900">{senderName}</span>
+                                            {msg.sender?.departmentName && (
+                                                <span className="text-[11px] text-surface-400">{msg.sender.departmentName}</span>
+                                            )}
+                                            {timestamp && (
+                                                <span className="text-[11px] text-surface-400">{new Date(timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+                                            )}
+                                        </div>
+                                        <p className="text-sm text-surface-700 mt-0.5">{msg.body || msg.text || msg.content || ''}</p>
                                     </div>
-                                    <p className="text-sm text-surface-700 mt-0.5">{msg.text || msg.body || msg.content || ''}</p>
                                 </div>
-                            </div>
-                        ))
+                            );
+                        })
                     )}
                     <div ref={messagesEndRef} />
                 </div>

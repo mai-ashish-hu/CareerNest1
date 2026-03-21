@@ -1,11 +1,11 @@
 import { ArrowLeft, BookOpen, ExternalLink, Link2, ListVideo, Play, Video } from 'lucide-react';
 import { Card } from '@careernest/ui';
 import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
-import { json, redirect } from '@remix-run/node';
+import { json } from '@remix-run/node';
 import { useLoaderData, Link } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
 import { api } from '@careernest/lib';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 export const meta: MetaFunction<typeof loader> = ({ data }) => [
     { title: `${(data as any)?.course?.name || 'Course'} – CareerNest` },
@@ -16,33 +16,181 @@ function getYouTubeId(url: string) {
     return m ? m[1] : null;
 }
 
+async function retry<T>(task: () => Promise<T>, attempts = 3, waitMs = 250): Promise<T> {
+    let lastError: unknown;
+    for (let i = 0; i < attempts; i++) {
+        try {
+            return await task();
+        } catch (error) {
+            lastError = error;
+            if (i < attempts - 1) {
+                await new Promise((resolve) => setTimeout(resolve, waitMs));
+            }
+        }
+    }
+    throw lastError;
+}
+
 export async function loader({ request, params }: LoaderFunctionArgs) {
     const { token } = await requireUserSession(request);
     const id = params.id!;
 
     let course: any = null;
     let sections: any[] = [];
+    let error: string | null = null;
 
     try {
-        const res = await api.courses.getById(token, id) as any;
+        const res = await retry<any>(() => api.courses.getById(token, id));
         course = res.data || res;
     } catch {
-        throw redirect('/courses');
+        error = 'Unable to load this course right now. Please retry in a moment.';
+        return json({ course: null, sections: [], error }, { status: 502 });
     }
 
     try {
-        const res = await api.courses.listSections(token, id) as any;
-        sections = res.data || [];
+        const res = await retry<any>(() => api.courses.listSections(token, id));
+        const raw = res.data;
+        sections = Array.isArray(raw) ? raw : raw?.sections || [];
     } catch { /* sections optional */ }
 
-    return json({ course, sections });
+    // Also pick up sections from getById response if listSections returned nothing
+    if (sections.length === 0 && Array.isArray(course?.sections)) {
+        sections = course.sections;
+    }
+
+    // Safety: only render sections that actually belong to this course.
+    sections = sections.filter((section: any) => {
+        const sectionCourseId = section?.courseId;
+        return !sectionCourseId || sectionCourseId === id;
+    });
+
+    return json({ course, sections, error });
+}
+
+function withQualityParam(url: string, quality: string) {
+    try {
+        const parsed = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
+        if (!quality || quality === 'auto') {
+            parsed.searchParams.delete('quality');
+        } else {
+            parsed.searchParams.set('quality', quality);
+        }
+        return parsed.toString();
+    } catch {
+        return url;
+    }
+}
+
+function FastCourseVideoPlayer({ src, title }: { src: string; title: string }) {
+    const videoRef = useRef<HTMLVideoElement | null>(null);
+    const [quality, setQuality] = useState('auto');
+    const [speed, setSpeed] = useState('1');
+
+    const effectiveSrc = useMemo(() => withQualityParam(src, quality), [src, quality]);
+
+    function seekBy(delta: number) {
+        const video = videoRef.current;
+        if (!video) return;
+        const current = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        const max = Number.isFinite(video.duration) ? video.duration : Number.MAX_SAFE_INTEGER;
+        const next = Math.max(0, Math.min(current + delta, max));
+        video.currentTime = next;
+    }
+
+    function onSpeedChange(value: string) {
+        const video = videoRef.current;
+        setSpeed(value);
+        if (video) video.playbackRate = Number(value);
+    }
+
+    function onQualityChange(value: string) {
+        const video = videoRef.current;
+        const previousTime = video?.currentTime || 0;
+        const wasPlaying = !!video && !video.paused;
+        const previousSpeed = video?.playbackRate || Number(speed);
+
+        setQuality(value);
+
+        setTimeout(() => {
+            const nextVideo = videoRef.current;
+            if (!nextVideo) return;
+            const restore = () => {
+                nextVideo.currentTime = previousTime;
+                nextVideo.playbackRate = previousSpeed;
+                if (wasPlaying) void nextVideo.play();
+                nextVideo.removeEventListener('loadedmetadata', restore);
+            };
+            nextVideo.addEventListener('loadedmetadata', restore);
+        }, 0);
+    }
+
+    return (
+        <div className="rounded-xl overflow-hidden bg-black border border-surface-200">
+            <div className="aspect-video bg-black">
+                <video
+                    ref={videoRef}
+                    key={effectiveSrc}
+                    src={effectiveSrc}
+                    className="w-full h-full"
+                    title={title}
+                    controls
+                    playsInline
+                    preload="metadata"
+                />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 bg-white px-3 py-2">
+                <button onClick={() => seekBy(-10)} className="px-2 py-1 rounded border border-surface-200 bg-surface-50 text-xs font-medium text-surface-700 hover:bg-surface-100">-10s</button>
+                <button onClick={() => seekBy(10)} className="px-2 py-1 rounded border border-surface-200 bg-surface-50 text-xs font-medium text-surface-700 hover:bg-surface-100">+10s</button>
+                <div className="ml-auto flex items-center gap-2">
+                    <label className="text-xs text-surface-500">Quality</label>
+                    <select
+                        value={quality}
+                        onChange={(e) => onQualityChange(e.target.value)}
+                        className="text-xs rounded border border-surface-200 bg-white px-2 py-1 text-surface-700"
+                    >
+                        <option value="auto">Auto</option>
+                        <option value="1080">1080p</option>
+                        <option value="720">720p</option>
+                        <option value="480">480p</option>
+                        <option value="360">360p</option>
+                    </select>
+
+                    <label className="text-xs text-surface-500">Speed</label>
+                    <select
+                        value={speed}
+                        onChange={(e) => onSpeedChange(e.target.value)}
+                        className="text-xs rounded border border-surface-200 bg-white px-2 py-1 text-surface-700"
+                    >
+                        <option value="0.75">0.75x</option>
+                        <option value="1">1x</option>
+                        <option value="1.25">1.25x</option>
+                        <option value="1.5">1.5x</option>
+                        <option value="2">2x</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    );
 }
 
 export default function ViewCourse() {
-    const { course, sections } = useLoaderData<typeof loader>() as { course: any; sections: any[] };
+    const { course, sections, error } = useLoaderData<typeof loader>() as { course: any; sections: any[]; error?: string | null };
     const [activeSection, setActiveSection] = useState<number>(0);
 
-    if (!course) return null;
+    if (!course) {
+        return (
+            <div className="mx-auto max-w-4xl space-y-4 animate-fade-in pb-12">
+                <Link to="/courses" className="inline-flex items-center gap-2 text-sm font-medium text-surface-500 hover:text-surface-700 transition-colors">
+                    <ArrowLeft size={16} /> Back to Courses
+                </Link>
+                <Card className="border border-rose-200 bg-rose-50 !p-5">
+                    <p className="text-sm font-medium text-rose-700">{error || 'Unable to load this course.'}</p>
+                    <p className="mt-1 text-xs text-rose-600">The course service timed out. Please try again.</p>
+                </Card>
+            </div>
+        );
+    }
 
     const isVideo = course.courseType === 'video';
     const isMultiLink = course.courseType === 'link' && course.contentLink?.trim().startsWith('[');
@@ -53,6 +201,13 @@ export default function ViewCourse() {
     }
 
     const activeItem = sections[activeSection];
+    const selectedVideoUrl =
+        activeItem?.videoUrl ||
+        activeItem?.contentUrl ||
+        course.videoUrl ||
+        course.contentLink ||
+        '';
+    const selectedYouTubeId = selectedVideoUrl ? getYouTubeId(selectedVideoUrl) : null;
 
     return (
         <div className="mx-auto max-w-4xl space-y-4 animate-fade-in pb-12">
@@ -64,24 +219,19 @@ export default function ViewCourse() {
                 {/* Main content */}
                 <div className="lg:col-span-2 space-y-4">
                     {/* Video player or link */}
-                    {isVideo && activeItem?.contentUrl && getYouTubeId(activeItem.contentUrl) ? (
-                        <div className="rounded-xl overflow-hidden aspect-video bg-black">
-                            <iframe
-                                src={`https://www.youtube.com/embed/${getYouTubeId(activeItem.contentUrl)}`}
-                                className="w-full h-full"
-                                allowFullScreen
-                                title={activeItem.title}
-                            />
-                        </div>
-                    ) : isVideo && course.contentLink && getYouTubeId(course.contentLink) ? (
-                        <div className="rounded-xl overflow-hidden aspect-video bg-black">
-                            <iframe
-                                src={`https://www.youtube.com/embed/${getYouTubeId(course.contentLink)}`}
-                                className="w-full h-full"
-                                allowFullScreen
-                                title={course.name}
-                            />
-                        </div>
+                    {isVideo && selectedVideoUrl ? (
+                        selectedYouTubeId ? (
+                            <div className="rounded-xl overflow-hidden aspect-video bg-black">
+                                <iframe
+                                    src={`https://www.youtube.com/embed/${selectedYouTubeId}`}
+                                    className="w-full h-full"
+                                    allowFullScreen
+                                    title={activeItem?.title || course.name}
+                                />
+                            </div>
+                        ) : (
+                            <FastCourseVideoPlayer src={selectedVideoUrl} title={activeItem?.title || course.name} />
+                        )
                     ) : null}
 
                     {/* Course info */}

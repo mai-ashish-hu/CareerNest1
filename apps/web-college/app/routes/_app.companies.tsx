@@ -5,7 +5,7 @@ import type { MetaFunction, LoaderFunctionArgs, ActionFunctionArgs } from '@remi
 import { json, redirect } from '@remix-run/node';
 import { useLoaderData, useFetcher, Link as RemixLink } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
-import { api } from '@careernest/lib';
+import { api, withBasePath } from '@careernest/lib';
 
 export const meta: MetaFunction = () => [{ title: 'Companies – College – CareerNest' }];
 
@@ -44,7 +44,7 @@ function formatDate(value: string) {
 
 export async function loader({ request }: LoaderFunctionArgs) {
     const { token, user } = await requireUserSession(request);
-    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect('/login');
+    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect(withBasePath('/login'));
     const tenantId = user.tenantId;
 
     const [companiesRes, drivesRes, applicationsRes] = await Promise.all([
@@ -114,7 +114,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
 export async function action({ request }: ActionFunctionArgs) {
     const { token, user } = await requireUserSession(request);
-    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect('/login');
+    if ((user.role !== 'tpo' && user.role !== 'tpo_assistant') || !user.tenantId) throw redirect(withBasePath('/login'));
 
     const formData = await request.formData();
     const _action = formData.get('_action') as string;
@@ -539,7 +539,7 @@ export default function Companies() {
                                                         <Eye size={13} /> View Drive
                                                     </RemixLink>
                                                     <RemixLink
-                                                        to={`/drives/${drive.id}`}
+                                                        to={`/applicants?driveId=${drive.id}`}
                                                         className="inline-flex items-center gap-1 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-700"
                                                     >
                                                         <Users size={13} /> View Applicants
