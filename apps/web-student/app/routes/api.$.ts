@@ -10,6 +10,9 @@ async function proxy(request: Request, params: Record<string, string | undefined
     const proxyHeaders = new Headers(request.headers);
     proxyHeaders.delete('host');
     proxyHeaders.delete('connection');
+    // Tell the API which portal this request belongs to so it picks
+    // the correct session cookie and avoids privilege confusion.
+    proxyHeaders.set('X-Portal-Id', 'student');
 
     const init: RequestInit = {
         method: request.method,

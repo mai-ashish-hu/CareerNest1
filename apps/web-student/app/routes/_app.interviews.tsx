@@ -40,14 +40,30 @@ export async function loader({ request }: LoaderFunctionArgs) {
         } catch { /* ignore */ }
     }));
 
+    // Compute effective status: auto-expire interviews 3 hours after their scheduled end
+    const AUTO_EXPIRE_MS = 3 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+
     const enriched = interviews.map(iv => {
         const drive = driveMap.get(iv.driveId) || {};
         const companyRef = drive.companies;
         const companyName = Array.isArray(companyRef)
             ? (companyRef[0]?.name || 'Unknown Company')
             : (companyRef?.name || 'Unknown Company');
+
+        let effectiveStatus = iv.status;
+        if (iv.status === 'scheduled' || iv.status === 'ongoing') {
+            const scheduledAt = new Date(iv.scheduledAt).getTime();
+            const durationMs = (Number(iv.durationMinutes) || 60) * 60 * 1000;
+            const expiryTime = scheduledAt + durationMs + AUTO_EXPIRE_MS;
+            if (nowMs > expiryTime) {
+                effectiveStatus = 'completed';
+            }
+        }
+
         return {
             ...iv,
+            status: effectiveStatus,
             driveTitle: drive.title || 'Unnamed Drive',
             companyName,
         };
@@ -57,12 +73,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
     const upcoming = enriched.filter(i => i.status === 'scheduled' && new Date(i.scheduledAt) > now);
     const past = enriched.filter(i => i.status !== 'scheduled' || (i.status === 'scheduled' && new Date(i.scheduledAt) <= now));
 
-    return json({ upcoming, past, total: enriched.length });
+    const basePath = (process.env.APP_BASE_PATH || '').replace(/\/+$/, '');
+    return json({ upcoming, past, total: enriched.length, basePath });
 }
 
 type EnrichedInterview = Interview & { driveTitle: string; companyName: string };
 
-function InterviewCard({ interview }: { interview: EnrichedInterview }) {
+function InterviewCard({ interview, basePath }: { interview: EnrichedInterview; basePath: string }) {
     const formatCfg = FORMAT_CONFIG[interview.format as keyof typeof FORMAT_CONFIG] || FORMAT_CONFIG.video_call;
     const statusCfg = STATUS_CONFIG[interview.status as keyof typeof STATUS_CONFIG] || STATUS_CONFIG.scheduled;
     const { Icon: FormatIcon } = formatCfg;
@@ -123,12 +140,13 @@ function InterviewCard({ interview }: { interview: EnrichedInterview }) {
             {interview.status === 'scheduled' && (
                 <div className="mt-3 flex items-center gap-2">
                     {interview.format === 'video_call' && interview.roomId && (
-                        <a
-                            href={`/interview/${interview.roomId}`}
+                        <button
+                            type="button"
+                            onClick={() => window.open(`${basePath}/interview/${interview.roomId}`, '_blank', 'noopener,noreferrer')}
                             className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors"
                         >
                             <Video className="w-4 h-4" /> Join
-                        </a>
+                        </button>
                     )}
                     {interview.meetingLink && interview.format !== 'video_call' && (
                         <a
@@ -163,10 +181,11 @@ function InterviewCard({ interview }: { interview: EnrichedInterview }) {
 }
 
 export default function StudentInterviewsPage() {
-    const { upcoming, past, total } = useLoaderData<typeof loader>() as {
+    const { upcoming, past, total, basePath } = useLoaderData<typeof loader>() as {
         upcoming: EnrichedInterview[];
         past: EnrichedInterview[];
         total: number;
+        basePath: string;
     };
 
     return (
@@ -177,7 +196,7 @@ export default function StudentInterviewsPage() {
                     <h2 className="text-xs font-medium text-surface-400 uppercase tracking-wider mb-3">Upcoming</h2>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         {upcoming.map(iv => (
-                            <InterviewCard key={iv.$id} interview={iv} />
+                            <InterviewCard key={iv.$id} interview={iv} basePath={basePath} />
                         ))}
                     </div>
                 </div>
@@ -189,7 +208,7 @@ export default function StudentInterviewsPage() {
                     <h2 className="text-xs font-medium text-surface-400 uppercase tracking-wider mb-3">Past</h2>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         {past.map(iv => (
-                            <InterviewCard key={iv.$id} interview={iv} />
+                            <InterviewCard key={iv.$id} interview={iv} basePath={basePath} />
                         ))}
                     </div>
                 </div>

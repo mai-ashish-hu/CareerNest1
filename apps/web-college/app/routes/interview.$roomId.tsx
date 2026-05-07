@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
+import type { MetaFunction, LoaderFunctionArgs, ActionFunctionArgs } from '@remix-run/node';
 import { json } from '@remix-run/node';
 import { useLoaderData } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
@@ -19,7 +19,21 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         roomInfo = { roomId, error: err?.message || 'Room not found' };
     }
 
-    return json({ token, user, roomId, roomInfo });
+    return json({ user, roomId, roomInfo });
+}
+
+// Server-side join action — avoids relying on cookie-based auth for direct API calls
+// (nginx routes /api/* directly to the backend, bypassing the Remix proxy that adds X-Portal-Id)
+export async function action({ request }: ActionFunctionArgs) {
+    const { token } = await requireUserSession(request);
+    const body = await request.json().catch(() => ({})) as { interviewId?: string };
+    if (!body.interviewId) return json({ error: 'interviewId required' }, { status: 400 });
+    try {
+        const result = await api.interviews.join(token, body.interviewId);
+        return json(result);
+    } catch (err: any) {
+        return json({ error: err?.message || 'Join failed' }, { status: err?.status ?? 500 });
+    }
 }
 
 // ─── Agora Video Container ─────────────────────────────────────────────────────
@@ -38,7 +52,7 @@ function getInitials(name: string) {
 }
 
 export default function InterviewRoomPage() {
-    const { token, user, roomId, roomInfo } = useLoaderData<typeof loader>();
+    const { user, roomId, roomInfo } = useLoaderData<typeof loader>();
     const currentUser = user as { id?: string; $id?: string; name?: string };
 
     const [remoteUsers, setRemoteUsers] = useState<any[]>([]);
@@ -83,8 +97,16 @@ export default function InterviewRoomPage() {
 
         const init = async () => {
             try {
-                // 1. Get session info from backend (join as interviewer)
-                const joinRes = await api.interviews.join(token, roomInfo.interviewId) as any;
+                // 1. Get session info from backend via Remix action (uses session auth)
+                const joinRes = await fetch(
+                    `${window.location.pathname}?_data=${encodeURIComponent('routes/interview.$roomId')}`,
+                    {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'same-origin',
+                        body: JSON.stringify({ interviewId: roomInfo.interviewId }),
+                    }
+                ).then(r => r.json()) as any;
                 const joinData = joinRes.data || joinRes;
                 if (cancelled) return;
 
@@ -101,7 +123,7 @@ export default function InterviewRoomPage() {
                 const Ably = AblyModule.default || AblyModule;
                 const ablyClient = new (Ably as any).Realtime({
                     authUrl: `/api/v1/interview-signal/rooms/${roomId}/ably-token`,
-                    authHeaders: { Authorization: `Bearer ${token}` },
+                    // No Authorization header — cookies are forwarded via same-origin proxy
                 });
                 ablyClientRef.current = ablyClient;
 

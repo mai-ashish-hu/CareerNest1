@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CampusChatChannel, CampusChatMessage } from '@careernest/shared';
 import { Badge, Button, EmptyState } from '@careernest/ui';
-import { ChevronDown, MessageSquareMore, RefreshCw, Search, Send } from 'lucide-react';
+import { ChevronDown, MessageSquareMore, RefreshCw, Send } from 'lucide-react';
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
 import { json, redirect } from '@remix-run/node';
 import {
@@ -131,19 +131,11 @@ export default function CampusChat() {
     const navigation = useNavigation();
     const revalidator = useRevalidator();
     const selectedChannel = channels.find((channel) => channel.id === selectedChannelId) || null;
-    const isReadOnly = selectedChannel?.slug === 'courses';
     const isSubmitting = navigation.state === 'submitting';
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messageListRef = useRef<HTMLDivElement>(null);
     const formRef = useRef<HTMLFormElement>(null);
     const prevNavState = useRef(navigation.state);
-    const [courseSearch, setCourseSearch] = useState('');
-
-    const visibleMessages = isReadOnly && courseSearch.trim()
-        ? messages.filter((message) =>
-            message.body.toLowerCase().includes(courseSearch.trim().toLowerCase())
-        )
-        : messages;
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -230,29 +222,14 @@ export default function CampusChat() {
                             <p className="text-xs text-surface-400 mt-0.5">{selectedChannel.description}</p>
                         )}
                     </div>
-                    <Badge>{visibleMessages.length} messages</Badge>
+                    <Badge>{messages.length} messages</Badge>
                 </div>
-
-                {isReadOnly && (
-                    <div className="px-4 py-2.5 border-b border-surface-100 bg-white">
-                        <div className="relative">
-                            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" />
-                            <input
-                                type="text"
-                                value={courseSearch}
-                                onChange={(event) => setCourseSearch(event.target.value)}
-                                placeholder="Search courses by keyword..."
-                                className="w-full rounded-lg border border-surface-200 bg-surface-50 py-2 pl-9 pr-3 text-sm outline-none focus:border-primary-300 focus:ring-2 focus:ring-primary-100"
-                            />
-                        </div>
-                    </div>
-                )}
 
                 {/* Messages */}
                 <div className="relative flex-1 bg-surface-50 min-h-0">
                     <div ref={messageListRef} className="h-full overflow-y-auto px-4 py-4 space-y-3 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-surface-300 [&::-webkit-scrollbar-track]:bg-transparent">
-                    {visibleMessages.length > 0 ? (
-                        visibleMessages.map((message) => (
+                    {messages.length > 0 ? (
+                        messages.map((message) => (
                             <div
                                 key={message.id}
                                 className={`flex gap-2.5 ${message.mine ? 'justify-end' : 'justify-start'}`}
@@ -286,8 +263,8 @@ export default function CampusChat() {
                     ) : (
                         <EmptyState
                             icon={<MessageSquareMore size={20} />}
-                            title={isReadOnly && courseSearch ? 'No matching courses' : 'No messages yet'}
-                            description={isReadOnly && courseSearch ? 'Try a different keyword.' : 'Start the conversation.'}
+                            title="No messages yet"
+                            description="Start the conversation."
                         />
                     )}
                     <div ref={messagesEndRef} />
@@ -302,30 +279,28 @@ export default function CampusChat() {
                     </button>
                 </div>
 
-                {/* Message Input — hidden for read-only channels (e.g. Courses) */}
-                {!isReadOnly && (
-                    <div className="border-t border-surface-200 px-4 py-3">
-                        {actionData?.error && (
-                            <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                                {actionData.error}
-                            </div>
-                        )}
+                {/* Message Input */}
+                <div className="border-t border-surface-200 px-4 py-3">
+                    {actionData?.error && (
+                        <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                            {actionData.error}
+                        </div>
+                    )}
 
-                        <Form ref={formRef} method="post" className="flex items-end gap-2">
-                            <input type="hidden" name="channelId" value={selectedChannelId} />
-                            <textarea
-                                name="body"
-                                rows={1}
-                                className="form-input flex-1 min-h-[40px] max-h-24 resize-none"
-                                placeholder="Type a message..."
-                                disabled={!selectedChannelId || isSubmitting}
-                            />
-                            <Button type="submit" disabled={!selectedChannelId || isSubmitting} size="sm">
-                                <Send size={14} />
-                            </Button>
-                        </Form>
-                    </div>
-                )}
+                    <Form ref={formRef} method="post" className="flex items-end gap-2">
+                        <input type="hidden" name="channelId" value={selectedChannelId} />
+                        <textarea
+                            name="body"
+                            rows={1}
+                            className="form-input flex-1 min-h-[40px] max-h-24 resize-none"
+                            placeholder="Type a message..."
+                            disabled={!selectedChannelId || isSubmitting}
+                        />
+                        <Button type="submit" disabled={!selectedChannelId || isSubmitting} size="sm">
+                            <Send size={14} />
+                        </Button>
+                    </Form>
+                </div>
             </div>
         </div>
     );

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
+import type { MetaFunction, LoaderFunctionArgs, ActionFunctionArgs } from '@remix-run/node';
 import { json } from '@remix-run/node';
 import { useLoaderData } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
@@ -67,7 +67,21 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     } catch (err: any) {
         roomInfo = { roomId, status: 'unknown', error: err?.message || 'Room not found' };
     }
-    return json({ token, user, roomId, roomInfo });
+    return json({ user, roomId, roomInfo });
+}
+
+// Server-side join action — avoids relying on cookie-based auth for direct API calls
+// (nginx routes /api/* directly to the backend, bypassing the Remix proxy that adds X-Portal-Id)
+export async function action({ request }: ActionFunctionArgs) {
+    const { token } = await requireUserSession(request);
+    const body = await request.json().catch(() => ({})) as { interviewId?: string };
+    if (!body.interviewId) return json({ error: 'interviewId required' }, { status: 400 });
+    try {
+        const result = await api.interviews.join(token, body.interviewId);
+        return json(result);
+    } catch (err: any) {
+        return json({ error: err?.message || 'Join failed' }, { status: err?.status ?? 500 });
+    }
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -218,7 +232,7 @@ function AgoraVideoTrack({ track, className, style }: { track: any | null; class
 }
 
 // ─── Main Interview Room ──────────────────────────────────────────────────────
-function InterviewRoom({ token, roomId, user, roomInfo }: { token: string; roomId: string; user: any; roomInfo: any; }) {
+function InterviewRoom({ roomId, user, roomInfo }: { roomId: string; user: any; roomInfo: any; }) {
     const initialWindow: SessionWindow = roomInfo?.sessionWindow || {
         scheduledStartTime: roomInfo?.scheduledAt,
         activationTime: new Date(new Date(roomInfo?.scheduledAt).getTime() - 10 * 60 * 1000).toISOString(),
@@ -436,8 +450,16 @@ function InterviewRoom({ token, roomId, user, roomInfo }: { token: string; roomI
 
         const init = async () => {
             try {
-                // 1. Get Agora + session info from backend
-                const joinRes = await api.interviews.join(token, roomInfo.interviewId) as any;
+                // 1. Get Agora + session info from backend (via Remix action to use session auth)
+                const joinRes = await fetch(
+                    `${window.location.pathname}?_data=${encodeURIComponent('routes/interview.$roomId')}`,
+                    {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'same-origin',
+                        body: JSON.stringify({ interviewId: roomInfo.interviewId }),
+                    }
+                ).then(r => r.json()) as any;
                 const joinData = joinRes.data || joinRes;
                 if (cancelled) return;
 
@@ -457,7 +479,7 @@ function InterviewRoom({ token, roomId, user, roomInfo }: { token: string; roomI
                 const Ably = AblyModule.default || AblyModule;
                 const ablyClient = new (Ably as any).Realtime({
                     authUrl: `/api/v1/interview-signal/rooms/${roomId}/ably-token`,
-                    authHeaders: { Authorization: `Bearer ${token}` },
+                    // No Authorization header — cookies are forwarded via same-origin proxy
                 });
                 ablyClientRef.current = ablyClient;
 
@@ -744,7 +766,7 @@ function InterviewRoom({ token, roomId, user, roomInfo }: { token: string; roomI
                 const lines = result.logs.length ? [...result.logs, `Exit code: ${result.exitCode}`] : ['(no output)', `Exit code: ${result.exitCode}`];
                 syncConsoleOutput(lines);
             } else {
-                const res = await api.interviews.executeCode(token, { language, code, input: stdinInput }) as any;
+                const res = await api.interviews.executeCode('', { language, code, input: stdinInput }) as any;
                 const result = res.data || res;
                 const lines: string[] = [];
                 if (result.stdout) lines.push(...String(result.stdout).split('\n').filter(Boolean));
@@ -757,7 +779,7 @@ function InterviewRoom({ token, roomId, user, roomInfo }: { token: string; roomI
         } finally {
             setIsRunning(false);
         }
-    }, [token, code, language, stdinInput, syncConsoleOutput]);
+    }, [code, language, stdinInput, syncConsoleOutput]);
 
     // ── Guard screens ─────────────────────────────────────────────────────────
     if (roomInfo?.error) return (
@@ -1056,6 +1078,6 @@ function InterviewRoom({ token, roomId, user, roomInfo }: { token: string; roomI
 
 // ─── Page Export ──────────────────────────────────────────────────────────────
 export default function InterviewRoomPage() {
-    const { token, user, roomId, roomInfo } = useLoaderData<typeof loader>();
-    return <InterviewRoom token={token} roomId={roomId} user={user} roomInfo={roomInfo} />;
+    const { user, roomId, roomInfo } = useLoaderData<typeof loader>();
+    return <InterviewRoom roomId={roomId} user={user} roomInfo={roomInfo} />;
 }

@@ -19,7 +19,7 @@ import type { MetaFunction, LoaderFunctionArgs, ActionFunctionArgs } from '@remi
 import { json } from '@remix-run/node';
 import { useLoaderData, Link, useNavigate, useFetcher, useRevalidator } from '@remix-run/react';
 import { useState, useEffect } from 'react';
-import { api } from '@careernest/lib';
+import { api, ApiClientError } from '@careernest/lib';
 import { requireCompanyContext, loadCompanyDrives } from '~/utils/company.server';
 import { InlineCertificateViewer } from '~/components/InlineCertificateViewer';
 
@@ -193,7 +193,9 @@ export async function action({ request }: ActionFunctionArgs) {
             await api.interviews.create(token, payload);
             return json({ ok: true });
         } catch (err: any) {
-            return json({ error: err?.message || 'Failed to schedule interview' }, { status: 500 });
+            const message = err instanceof ApiClientError ? err.message : (err?.message || 'Failed to schedule interview');
+            const status = err instanceof ApiClientError ? Math.min(err.status, 422) : 422;
+            return json({ error: message }, { status });
         }
     }
 

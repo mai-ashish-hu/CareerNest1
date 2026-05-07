@@ -25,6 +25,7 @@ RUN npm install \
 
 # Copy only the packages/apps required by the web portals.
 COPY packages/ ./packages/
+COPY scripts/ ./scripts/
 COPY apps/web-admin/ ./apps/web-admin/
 COPY apps/web-college/ ./apps/web-college/
 COPY apps/web-student/ ./apps/web-student/

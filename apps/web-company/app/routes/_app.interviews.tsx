@@ -27,20 +27,36 @@ export async function loader({ request }: LoaderFunctionArgs) {
         } catch { /* ignore */ }
     }));
 
+    // Compute effective status: auto-expire interviews 3 hours after their scheduled end
+    const AUTO_EXPIRE_MS = 3 * 60 * 60 * 1000;
+    const now = Date.now();
+
     const enriched = interviews.map((iv: any) => {
         const drive = driveMap.get(iv.driveId) || {};
-        return { ...iv, driveTitle: drive.title || 'Unknown Drive' };
+        let effectiveStatus = iv.status;
+
+        if (iv.status === 'scheduled' || iv.status === 'ongoing') {
+            const scheduledAt = new Date(iv.scheduledAt).getTime();
+            const durationMs = (Number(iv.durationMinutes) || 60) * 60 * 1000;
+            const expiryTime = scheduledAt + durationMs + AUTO_EXPIRE_MS;
+            if (now > expiryTime) {
+                effectiveStatus = 'completed';
+            }
+        }
+
+        return { ...iv, status: effectiveStatus, driveTitle: drive.title || 'Unknown Drive' };
     });
 
     const upcoming = enriched.filter((i: any) => i.status === 'scheduled' && new Date(i.scheduledAt) > new Date())
         .sort((a: any, b: any) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
     const past = enriched.filter((i: any) => i.status !== 'scheduled' || new Date(i.scheduledAt) <= new Date());
 
-    return json({ upcoming, past, total: enriched.length });
+    const basePath = (process.env.APP_BASE_PATH || '').replace(/\/+$/, '');
+    return json({ upcoming, past, total: enriched.length, basePath });
 }
 
 export default function CompanyInterviewsPage() {
-    const { upcoming, past, total } = useLoaderData<typeof loader>();
+    const { upcoming, past, total, basePath } = useLoaderData<typeof loader>();
 
     const formatDate = (iso: string) => new Date(iso).toLocaleString('en-IN', {
         weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
@@ -75,10 +91,11 @@ export default function CompanyInterviewsPage() {
             </div>
             <div className="flex-shrink-0">
                 {iv.status === 'scheduled' && iv.roomId && (
-                    <a href={`/interview/${iv.roomId}`} target="_blank" rel="noreferrer"
+                    <button type="button"
+                        onClick={() => window.open(`${basePath}/interview/${iv.roomId}`, '_blank', 'noopener,noreferrer')}
                         className="inline-flex items-center gap-1 px-3 py-1.5 bg-blue-600 text-white text-xs font-medium rounded-xl hover:bg-blue-700 transition-colors">
                         <Video className="w-3.5 h-3.5" /> Join
-                    </a>
+                    </button>
                 )}
                 {iv.result && iv.result !== 'pending' && (
                     <span className={`text-xs font-medium px-2 py-1 rounded-lg ${iv.result === 'pass' ? 'text-green-700 bg-green-50' : 'text-red-700 bg-red-50'}`}>

@@ -10,9 +10,11 @@
             "DOM.Iterable",
             "ES2022"
         ],
-        "outDir": "./dist",
-        "rootDir": "../..",
         "baseUrl": ".",
+        "types": [
+            "node",
+            "vite/client"
+        ],
         "paths": {
             "~/*": [
                 "./app/*"

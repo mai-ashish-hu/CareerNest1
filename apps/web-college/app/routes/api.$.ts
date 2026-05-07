@@ -10,6 +10,7 @@ async function proxy(request: Request, params: Record<string, string | undefined
     const proxyHeaders = new Headers(request.headers);
     proxyHeaders.delete('host');
     proxyHeaders.delete('connection');
+    proxyHeaders.set('X-Portal-Id', 'college');
 
     const init: RequestInit = {
         method: request.method,

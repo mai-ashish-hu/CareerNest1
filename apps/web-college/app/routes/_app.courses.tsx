@@ -14,10 +14,6 @@ import type { Course } from '@careernest/shared';
 
 export const meta: MetaFunction = () => [{ title: 'Courses – College – CareerNest' }];
 
-function resolveApiOrigin(apiOrigin?: string | null) {
-    return (apiOrigin || window.location.origin).replace(/\/$/, '');
-}
-
 /** Extract YouTube video ID from various URL formats */
 function extractYouTubeId(url: string): string | null {
     const patterns = [
@@ -126,12 +122,9 @@ export async function action({ request }: ActionFunctionArgs) {
         try {
             const courseRes = await api.courses.create(token, payload) as any;
             const courseId = courseRes.data?.$id || courseRes.$id;
-            // Return courseId + token so the client can upload videos directly to the API
             return json({
                 success: true,
                 courseId,
-                token,
-                apiOrigin: process.env.API_URL ?? null,
             });
         } catch (err: any) {
             return json({ error: err?.message || 'Failed to create course' }, { status: 500 });
@@ -294,8 +287,6 @@ function CreateCourseModal({ onClose }: { onClose: () => void }) {
 
     // Upload a single video section via XHR with progress tracking
     const uploadOneSection = (
-        apiToken: string,
-        apiOrigin: string | null | undefined,
         courseId: string,
         block: VideoBlock,
         order: number,
@@ -322,8 +313,7 @@ function CreateCourseModal({ onClose }: { onClose: () => void }) {
                 else reject(new Error(`Section upload failed (${xhr.status})`));
             });
             xhr.addEventListener('error', () => reject(new Error('Network error')));
-            xhr.open('POST', `${resolveApiOrigin(apiOrigin)}/api/v1/courses/${courseId}/sections`);
-            xhr.setRequestHeader('Authorization', `Bearer ${apiToken}`);
+            xhr.open('POST', `/api/v1/courses/${courseId}/sections`);
             xhr.send(body);
         });
     };
@@ -362,11 +352,7 @@ function CreateCourseModal({ onClose }: { onClose: () => void }) {
                     return;
                 }
 
-                const {
-                    courseId,
-                    token: apiToken,
-                    apiOrigin,
-                } = createData as { courseId: string; token: string; apiOrigin?: string | null };
+                const { courseId } = createData as { courseId: string };
 
                 let failedUploads = 0;
 
@@ -383,7 +369,7 @@ function CreateCourseModal({ onClose }: { onClose: () => void }) {
                     setUploadProgress(Math.round((i / videoBlocks.length) * 100));
 
                     try {
-                        await uploadOneSection(apiToken, apiOrigin, courseId, block, i);
+                        await uploadOneSection(courseId, block, i);
                         setUploadProgress(Math.round(((i + 1) / videoBlocks.length) * 100));
                     } catch (err: any) {
                         failedUploads += 1;

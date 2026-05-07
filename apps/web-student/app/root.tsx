@@ -1,5 +1,21 @@
-﻿import { Link, Links, Meta, Outlet, Scripts, ScrollRestoration, isRouteErrorResponse, useRouteError } from '@remix-run/react';
-import type { LinksFunction, MetaFunction } from '@remix-run/node';
+import type { LinksFunction, LoaderFunctionArgs, MetaFunction } from '@remix-run/node';
+import { json } from '@remix-run/node';
+import {
+    Link,
+    Links,
+    Meta,
+    Outlet,
+    Scripts,
+    ScrollRestoration,
+    isRouteErrorResponse,
+    useLoaderData,
+    useRouteError,
+} from '@remix-run/react';
+import { captureRemixErrorBoundaryError, withSentry } from '@sentry/remix';
+import { serializeSentryBrowserRuntimeEnv, toSentryScopedUser } from '@careernest/lib/sentry';
+import { useEffect } from 'react';
+import { getUserSession } from '~/auth.server';
+import { sentry } from '~/sentry';
 import stylesheet from './tailwind.css?url';
 
 export const links: LinksFunction = () => [
@@ -7,28 +23,73 @@ export const links: LinksFunction = () => [
     { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
     { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
 ];
+
 export const meta: MetaFunction = () => [
     { title: 'CareerNest - Student Portal' },
     { name: 'description', content: 'Student placement and career portal — browse drives, track applications, and build your campus profile.' },
     { name: 'theme-color', content: '#0f4c44' },
 ];
 
-export default function App() {
+export async function loader({ request }: LoaderFunctionArgs) {
+    const { user } = await getUserSession(request);
+
+    return json({
+        sentryEnv: sentry.getPublicEnv(),
+        sentryUser: toSentryScopedUser(user),
+    });
+}
+
+function renderSentryEnvScript(serializedEnv: string) {
+    return (
+        <script
+            dangerouslySetInnerHTML={{
+                __html: `window.ENV = ${serializedEnv};`,
+            }}
+        />
+    );
+}
+
+function AppShell() {
+    const { sentryEnv, sentryUser } = useLoaderData<typeof loader>();
+
+    useEffect(() => {
+        sentry.applyUserContext(sentryUser);
+    }, [sentryUser]);
+
     return (
         <html lang="en" className="h-full">
-            <head><meta charSet="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><Meta /><Links /></head>
-            <body className="h-full"><Outlet /><ScrollRestoration /><Scripts /></body>
+            <head>
+                <meta charSet="utf-8" />
+                <meta name="viewport" content="width=device-width, initial-scale=1" />
+                <Meta />
+                <Links />
+            </head>
+            <body className="h-full">
+                <Outlet />
+                <ScrollRestoration />
+                {renderSentryEnvScript(serializeSentryBrowserRuntimeEnv(sentryEnv))}
+                <Scripts />
+            </body>
         </html>
     );
 }
+
+export default withSentry(AppShell);
 
 export function ErrorBoundary() {
     const error = useRouteError();
     const is404 = isRouteErrorResponse(error) && error.status === 404;
 
+    captureRemixErrorBoundaryError(error);
+
     return (
         <html lang="en" className="h-full">
-            <head><meta charSet="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><Meta /><Links /></head>
+            <head>
+                <meta charSet="utf-8" />
+                <meta name="viewport" content="width=device-width, initial-scale=1" />
+                <Meta />
+                <Links />
+            </head>
             <body className="h-full flex items-center justify-center bg-surface-50 p-4">
                 <div className="text-center max-w-md">
                     <div className="inline-flex items-center justify-center w-20 h-20 rounded-lg bg-primary-50 mb-6">
@@ -54,6 +115,7 @@ export function ErrorBoundary() {
                         </Link>
                     </div>
                 </div>
+                {renderSentryEnvScript(serializeSentryBrowserRuntimeEnv(sentry.getPublicEnv()))}
                 <Scripts />
             </body>
         </html>

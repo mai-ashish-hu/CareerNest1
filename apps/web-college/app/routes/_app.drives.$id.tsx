@@ -116,6 +116,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         }
     }
 
+    const basePath = (process.env.APP_BASE_PATH || '').replace(/\/+$/, '');
     return json({
         drive,
         applications,
@@ -124,6 +125,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         interviewByApplication: Object.fromEntries(interviewByApplication),
         currentStageFilter: stage,
         currentPage: page,
+        basePath,
     });
 }
 
@@ -320,10 +322,11 @@ function ApplicationCard({
                                 <Calendar className="w-3 h-3" />
                                 Interview: {formatDateTime(interview.scheduledAt)}
                                 {interview.format === 'video_call' && interview.roomId && (
-                                    <a href={`/interview/${interview.roomId}`} target="_blank" rel="noreferrer"
+                                    <button type="button"
+                                        onClick={() => window.open(`/interview/${interview.roomId}`, '_blank', 'noopener,noreferrer')}
                                         className="ml-1 text-orange-600 hover:text-orange-800 underline font-medium">
                                         Join
-                                    </a>
+                                    </button>
                                 )}
                             </div>
                         )}
@@ -559,7 +562,7 @@ function InterviewModal({
         <Modal isOpen={true} onClose={onClose} title="Schedule Interview" size="md">
             <fetcher.Form
                 method="post"
-                onSubmit={(e) => {
+                onSubmit={() => {
                     // Allow native submit but also call onSubmit to close modal
                     setTimeout(onClose, 300);
                 }}
@@ -669,7 +672,7 @@ function InterviewModal({
 
 // ─── Main Component ──────────────────────────────────────────
 export default function DriveApplicationsPage() {
-    const { drive, applications, stageCounts, interviewByApplication, currentStageFilter, total } = useLoaderData<typeof loader>();
+    const { drive, applications, stageCounts, interviewByApplication, currentStageFilter, total, basePath } = useLoaderData<typeof loader>();
     const fetcher = useFetcher();
 
     const [search, setSearch] = useState('');

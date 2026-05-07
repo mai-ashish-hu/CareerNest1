@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import type { MetaFunction, LoaderFunctionArgs } from '@remix-run/node';
+import type { MetaFunction, LoaderFunctionArgs, ActionFunctionArgs } from '@remix-run/node';
 import { json } from '@remix-run/node';
 import { useLoaderData } from '@remix-run/react';
 import { requireUserSession } from '~/auth.server';
@@ -43,7 +43,21 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     } catch (err: any) {
         roomInfo = { roomId, error: err?.message || 'Room not found' };
     }
-    return json({ token, user, roomId, roomInfo });
+    return json({ user, roomId, roomInfo });
+}
+
+// Server-side join action — avoids relying on cookie-based auth for direct API calls
+// (nginx routes /api/* directly to the backend, bypassing the Remix proxy that adds X-Portal-Id)
+export async function action({ request }: ActionFunctionArgs) {
+    const { token } = await requireUserSession(request);
+    const body = await request.json().catch(() => ({})) as { interviewId?: string };
+    if (!body.interviewId) return json({ error: 'interviewId required' }, { status: 400 });
+    try {
+        const result = await api.interviews.join(token, body.interviewId);
+        return json(result);
+    } catch (err: any) {
+        return json({ error: err?.message || 'Join failed' }, { status: err?.status ?? 500 });
+    }
 }
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
@@ -110,7 +124,7 @@ function CodeEditor({ value, language }: { value: string; language: string }) {
 
 // ─── Main Recruiter Interview Room ────────────────────────────────────────────
 export default function InterviewRoomPage() {
-    const { token, user, roomId, roomInfo } = useLoaderData<typeof loader>();
+    const { user, roomId, roomInfo } = useLoaderData<typeof loader>();
 
     const initialWindow: SessionWindow = roomInfo?.sessionWindow || {
         scheduledStartTime: roomInfo?.scheduledAt,
@@ -220,7 +234,16 @@ export default function InterviewRoomPage() {
 
         const init = async () => {
             try {
-                const joinRes = await api.interviews.join(token, roomInfo.interviewId) as any;
+                // Via Remix action to use session auth (nginx bypasses the /api/* Remix proxy)
+                const joinRes = await fetch(
+                    `${window.location.pathname}?_data=${encodeURIComponent('routes/interview.$roomId')}`,
+                    {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'same-origin',
+                        body: JSON.stringify({ interviewId: roomInfo.interviewId }),
+                    }
+                ).then(r => r.json()) as any;
                 const joinData = joinRes.data || joinRes;
                 if (cancelled) return;
 
@@ -240,7 +263,6 @@ export default function InterviewRoomPage() {
                 const Ably = AblyModule.default || AblyModule;
                 const ablyClient = new (Ably as any).Realtime({
                     authUrl: `/api/v1/interview-signal/rooms/${roomId}/ably-token`,
-                    authHeaders: { Authorization: `Bearer ${token}` },
                 });
                 ablyClientRef.current = ablyClient;
                 const channel = ablyClient.channels.get(`interview:${roomId}`);
@@ -472,7 +494,7 @@ export default function InterviewRoomPage() {
     const endInterview = async () => {
         setIsEnding(true);
         try {
-            await api.interviews.update(token, roomInfo.interviewId, { status: 'completed' } as any);
+            await api.interviews.update('', roomInfo.interviewId, { status: 'completed' } as any);
             await leaveRoom();
         } catch (err: any) {
             setError(err?.message || 'Could not end interview');
@@ -484,7 +506,7 @@ export default function InterviewRoomPage() {
     const extendInterview = async (minutes: 30 | 45 | 60) => {
         setIsExtending(true);
         try {
-            await api.interviews.extend(token, roomInfo.interviewId, minutes);
+            await api.interviews.extend('', roomInfo.interviewId, minutes);
         } catch (err: any) {
             setError(err?.message || 'Could not extend interview');
         } finally {

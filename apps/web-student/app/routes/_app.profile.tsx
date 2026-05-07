@@ -53,7 +53,7 @@ type UploadProfileAssetResponse = {
 };
 
 type PortalUploadConfigResponse = {
-    token?: string;
+    authenticated?: boolean;
     apiOrigin?: string | null;
     error?: string;
 };
@@ -519,27 +519,29 @@ export default function Profile() {
         setIsEditing(false);
     };
 
-    const fetchUploadConfig = async (): Promise<{ token: string; apiOrigin?: string | null }> => {
+    const fetchUploadConfig = async (): Promise<{ apiOrigin?: string | null }> => {
         const response = await fetch(new URL('../api/auth-token', window.location.href).toString(), {
             credentials: 'same-origin',
         });
         const result = await response.json() as PortalUploadConfigResponse;
-        if (!response.ok || !result.token) {
+        if (!response.ok || !result.authenticated) {
             throw new Error(result.error || 'Unable to authorize file upload right now.');
         }
-        return { token: result.token, apiOrigin: result.apiOrigin };
+        return { apiOrigin: result.apiOrigin };
     };
 
     const uploadProfileAssetDirect = async (
-        uploadConfig: { token: string; apiOrigin?: string | null },
+        _uploadConfig: { apiOrigin?: string | null },
         assetType: 'profile_photo' | 'certificate',
         file: File,
     ): Promise<string> => {
-        const response = await fetch(`${resolveApiOrigin(uploadConfig.apiOrigin)}/api/v1/students/me/profile/upload`, {
+        // Upload through the same-origin proxy — cookies handle auth,
+        // no need to expose a bearer token to client-side JavaScript.
+        const response = await fetch(`/api/v1/students/me/profile/upload`, {
             method: 'POST',
+            credentials: 'same-origin',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: `Bearer ${uploadConfig.token}`,
             },
             body: JSON.stringify({
                 assetType,
