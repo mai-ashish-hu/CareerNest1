@@ -8,6 +8,7 @@ const client = new Client()
     .setKey(env.APPWRITE_API_KEY);
 
 export const databases = new Databases(client);
+export const rawDatabases = databases as any;
 export const users = new Users(client);
 export const storage = new Storage(client);
 export const teams = new Teams(client);

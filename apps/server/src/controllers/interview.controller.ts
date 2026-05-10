@@ -2,6 +2,8 @@ import { Request, Response, NextFunction } from 'express';
 import { interviewService, executeCode } from '../services/interview.service';
 import { sendSuccess, sendCreated, sendPaginated } from '../utils/response';
 import { parsePagination } from '../utils/pagination';
+import { interviewBackfillService } from '../services/interview-backfill.service';
+import { interviewParticipantService } from '../services/interview-participant.service';
 
 export class InterviewController {
     async create(req: Request, res: Response, next: NextFunction) {
@@ -19,6 +21,16 @@ export class InterviewController {
         }
     }
 
+    async backfill(req: Request, res: Response, next: NextFunction) {
+        try {
+            const dryRun = req.query.dryRun !== 'false';
+            const result = await interviewBackfillService.run(req.tenantId!, req.user!.$id, dryRun);
+            sendSuccess(res, result);
+        } catch (error) {
+            next(error);
+        }
+    }
+
     async list(req: Request, res: Response, next: NextFunction) {
         try {
             const { page, limit } = parsePagination(req);
@@ -28,11 +40,21 @@ export class InterviewController {
                 companyId?: string;
                 status?: string;
                 upcomingOnly?: boolean;
+                pipelineId?: string;
+                roundId?: string;
+                feedbackStatus?: string;
+                from?: string;
+                to?: string;
             } = {};
 
             if (req.query.driveId) filters.driveId = req.query.driveId as string;
             if (req.query.status) filters.status = req.query.status as string;
             if (req.query.upcoming === 'true') filters.upcomingOnly = true;
+            if (req.query.pipelineId) filters.pipelineId = req.query.pipelineId as string;
+            if (req.query.roundId) filters.roundId = req.query.roundId as string;
+            if (req.query.feedbackStatus) filters.feedbackStatus = req.query.feedbackStatus as string;
+            if (req.query.from) filters.from = req.query.from as string;
+            if (req.query.to) filters.to = req.query.to as string;
 
             // Students can only see their own interviews
             if (req.user?.role === 'student') {
@@ -76,6 +98,26 @@ export class InterviewController {
                 req.user!.companyId ?? undefined,
             );
             sendSuccess(res, interview);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    async listParticipants(req: Request, res: Response, next: NextFunction) {
+        try {
+            sendSuccess(res, await interviewParticipantService.listForInterview(req.tenantId!, req.params.id as string));
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    async addParticipant(req: Request, res: Response, next: NextFunction) {
+        try {
+            sendCreated(res, await interviewParticipantService.create({
+                ...req.body,
+                tenantId: req.tenantId!,
+                interviewId: req.params.id,
+            }));
         } catch (error) {
             next(error);
         }
@@ -186,6 +228,49 @@ export class InterviewController {
                 req.body.addedMinutes,
                 req.user!.$id,
                 req.user!.name || req.user!.email || 'Interviewer',
+                req.user!.role,
+                req.user!.companyId ?? undefined,
+            );
+            sendSuccess(res, result);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    async appendSessionEvents(req: Request, res: Response, next: NextFunction) {
+        try {
+            const result = await interviewService.appendSessionEvents(
+                req.params.id as string,
+                req.tenantId!,
+                req.user!.$id,
+                req.body.events,
+            );
+            sendSuccess(res, result);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    async heartbeat(req: Request, res: Response, next: NextFunction) {
+        try {
+            const result = await interviewService.heartbeat(
+                req.params.id as string,
+                req.tenantId!,
+                req.user!.$id,
+                req.body,
+            );
+            sendSuccess(res, result);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    async refreshToken(req: Request, res: Response, next: NextFunction) {
+        try {
+            const result = await interviewService.refreshToken(
+                req.params.id as string,
+                req.tenantId!,
+                req.user!.$id,
                 req.user!.role,
                 req.user!.companyId ?? undefined,
             );

@@ -13,6 +13,10 @@ import { isRedisAvailable } from '../config/redis';
  */
 
 type JobHandler = (data: unknown) => Promise<void>;
+export interface JobAddOptions {
+    delay?: number;
+    jobId?: string;
+}
 
 /**
  * Build BullMQ-compatible connection options from REDIS_URL.
@@ -37,7 +41,7 @@ const workers = new Map<string, Worker>();
 // In-memory fallback used when Redis is unavailable.
 const memHandlers = new Map<string, JobHandler>();
 let memProcessing = false;
-const memQueue: Array<{ name: string; data: unknown }> = [];
+const memQueue: Array<{ name: string; data: unknown; options?: JobAddOptions }> = [];
 
 async function processMemQueue(): Promise<void> {
     if (memProcessing) return;
@@ -120,19 +124,25 @@ const jobQueueImpl = {
      * Add a job to the queue.
      * Falls back to in-process execution if Redis is unavailable.
      */
-    async add(jobName: string, data: unknown): Promise<void> {
+    async add(jobName: string, data: unknown, options: JobAddOptions = {}): Promise<void> {
         const queue = getOrCreateQueue(jobName);
 
         if (queue) {
             try {
-                await queue.add(jobName, data);
+                await queue.add(jobName, data, {
+                    delay: options.delay,
+                    jobId: options.jobId,
+                });
                 return;
             } catch (err) {
                 logger.error({ err, jobName }, 'Failed to enqueue via BullMQ; falling back to memory');
             }
         }
 
-        memQueue.push({ name: jobName, data });
+        if (options.delay && options.delay > 0) {
+            logger.warn({ jobName, delay: options.delay, jobId: options.jobId }, 'Redis unavailable; delayed job will run immediately in memory');
+        }
+        memQueue.push({ name: jobName, data, options });
         processMemQueue().catch((err) => {
             logger.error({ err }, 'In-memory queue error');
         });

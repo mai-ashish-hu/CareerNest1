@@ -6,7 +6,7 @@ import { requireAuthenticated, requireTPOOrCompany } from '../middleware/role.mi
 import { requireTenantMatch } from '../middleware/permission.middleware';
 import { validate } from '../middleware/validate.middleware';
 import { auditLog } from '../middleware/audit.middleware';
-import { createInterviewSchema, updateInterviewSchema, executeCodeSchema, extendInterviewSchema } from '../validators/interview.schema';
+import { createInterviewSchema, updateInterviewSchema, executeCodeSchema, extendInterviewSchema, sessionEventsSchema, heartbeatSchema } from '../validators/interview.schema';
 
 const router = Router();
 
@@ -27,6 +27,8 @@ router.post(
 
 // Get room details for joining a video interview (legacy polling-based room)
 router.get('/room/:roomId', requireAuthenticated, interviewController.getRoomDetails);
+
+router.post('/backfill', requireTPOOrCompany, interviewController.backfill);
 
 // ── Collection-level routes ──────────────────────────────────────────────────
 
@@ -54,6 +56,15 @@ router.patch(
     validate(updateInterviewSchema),
     auditLog('INTERVIEW_UPDATE', 'interview'),
     interviewController.update
+);
+
+router.get('/:id/participants', requireAuthenticated, interviewController.listParticipants);
+
+router.post(
+    '/:id/participants',
+    requireTPOOrCompany,
+    auditLog('INTERVIEW_PARTICIPANT_ADD', 'interview'),
+    interviewController.addParticipant
 );
 
 // Cancel an interview
@@ -98,6 +109,26 @@ router.post(
     validate(extendInterviewSchema),
     auditLog('INTERVIEW_VIDEO_EXTEND', 'interview'),
     interviewController.extendVideoSession
+);
+
+router.post(
+    '/:id/session-events',
+    requireAuthenticated,
+    validate(sessionEventsSchema),
+    interviewController.appendSessionEvents
+);
+
+router.post(
+    '/:id/heartbeat',
+    requireAuthenticated,
+    validate(heartbeatSchema),
+    interviewController.heartbeat
+);
+
+router.post(
+    '/:id/token/refresh',
+    requireAuthenticated,
+    interviewController.refreshToken
 );
 
 export default router;

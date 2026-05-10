@@ -1,4 +1,4 @@
-import { databases } from '../config/appwrite';
+import { rawDatabases as databases } from '../config/appwrite';
 import { env } from '../config/env';
 import { ID, Query } from 'node-appwrite';
 import { RtcTokenBuilder, RtcRole } from 'agora-access-token';
@@ -11,6 +11,12 @@ import { applicationService } from './application.service';
 import { driveService } from './drive.service';
 import { publishInterviewSignal } from './interview-signal.service';
 import { getInterviewSessionWindow, type InterviewSessionWindow } from '../utils/interview-session';
+import { interviewPipelineService } from './interview-pipeline.service';
+import { interviewRoundService } from './interview-round.service';
+import { interviewParticipantService } from './interview-participant.service';
+import { interviewSchedulingService } from './interview-scheduling.service';
+import { interviewSessionLogService } from './interview-session-log.service';
+import { activeScheduleKey, addMinutesIso, DEFAULT_TIMEZONE, parseJsonArray, compactJson, type AppwriteDoc } from './interview-utils';
 
 // ─── Agora helpers ────────────────────────────────────────────────────────────
 
@@ -73,11 +79,21 @@ export class InterviewService {
         scheduledAt: string;
         durationMinutes?: number;
         interviewType?: 'careernest' | 'external';
-        format?: 'video_call' | 'in_person' | 'phone';
+        format?: 'video_call' | 'in_person' | 'phone' | 'assignment';
         meetingLink?: string;
         interviewerName?: string;
         interviewerEmail?: string;
         notes?: string;
+        pipelineId?: string;
+        roundId?: string;
+        roundName?: string;
+        roundSequence?: number;
+        participants?: Array<Record<string, unknown>>;
+        scorecardTemplateId?: string;
+        timezone?: string;
+        groupId?: string;
+        groupMemberId?: string;
+        sessionMode?: 'single_candidate' | 'group_discussion' | 'assessment_center' | 'panel_only';
     }, requesterId: string, requesterRole: string, companyId?: string) {
         // Fetch the application to get studentId, driveId, companyId
         const application = await applicationService.getById(data.applicationId, tenantId);
@@ -95,18 +111,6 @@ export class InterviewService {
             );
         }
 
-        // Check for duplicate interview
-        const existing = await databases.listDocuments(this.databaseId, this.collectionId, [
-            Query.equal('tenantId', tenantId),
-            Query.equal('applicationId', data.applicationId),
-            Query.equal('status', 'scheduled'),
-            Query.limit(1),
-        ]);
-
-        if (existing.total > 0) {
-            throw new ConflictError('An interview is already scheduled for this application');
-        }
-
         // Get the drive for driveCompanyId
         let driveCompanyId = '';
         try {
@@ -119,9 +123,46 @@ export class InterviewService {
             // Ignore — drive might not be accessible
         }
 
+        const pipeline = data.pipelineId
+            ? await interviewPipelineService.getById(tenantId, data.pipelineId)
+            : await interviewPipelineService.createForApplication({
+                tenantId,
+                applicationId: data.applicationId,
+                actorUserId: requesterId,
+                source: 'legacy_interview',
+            });
+        const round = data.roundId
+            ? await interviewRoundService.getById(tenantId, data.roundId)
+            : await interviewRoundService.getOrCreateFirstReadyRound(tenantId, pipeline.$id, {
+                name: data.roundName || 'Interview',
+                type: 'general',
+                format: data.format || 'video_call',
+            });
+
+        const activeForRound = await databases.listDocuments(this.databaseId, this.collectionId, [
+            Query.equal('tenantId', tenantId),
+            Query.equal('roundId', round.$id),
+            Query.equal('status', ['scheduled', 'ongoing']),
+            Query.limit(1),
+        ]);
+        if (activeForRound.total > 0) {
+            throw new ConflictError('An active interview is already scheduled for this round');
+        }
+
+        if (data.participants && data.participants.length > 0) {
+            return interviewSchedulingService.scheduleRound(tenantId, round.$id, requesterId, {
+                ...data,
+                participants: data.participants,
+                scorecardTemplateId: data.scorecardTemplateId,
+                groupId: data.groupId,
+                groupMemberId: data.groupMemberId,
+                sessionMode: data.sessionMode || 'single_candidate',
+            });
+        }
+
         // CareerNest built-in interview always uses video_call + auto-generated room
         const interviewType = data.interviewType ?? 'external';
-        const resolvedFormat: 'video_call' | 'in_person' | 'phone' =
+        const resolvedFormat: 'video_call' | 'in_person' | 'phone' | 'assignment' =
             interviewType === 'careernest' ? 'video_call' : (data.format ?? 'video_call');
 
         const interviewDocId = ID.unique();
@@ -134,11 +175,27 @@ export class InterviewService {
             driveId: application.driveId,
             studentId: application.studentId,
             companyId: driveCompanyId,
+            pipelineId: pipeline.$id,
+            roundId: round.$id,
+            roundSequence: round.sequence,
+            roundName: round.name,
+            groupId: data.groupId,
+            groupMemberId: data.groupMemberId,
+            sessionMode: data.sessionMode || 'single_candidate',
             scheduledAt: data.scheduledAt,
             durationMinutes: data.durationMinutes ?? 60,
+            timezone: data.timezone || DEFAULT_TIMEZONE,
+            scheduledEndAt: addMinutesIso(data.scheduledAt, data.durationMinutes ?? 60),
             format: resolvedFormat,
             interviewType,
             status: 'scheduled',
+            result: 'pending',
+            feedbackStatus: env.INTERVIEW_FEEDBACK_REQUIRED ? 'pending' : 'not_required',
+            recordingConsentStatus: 'not_requested',
+            rescheduleCount: 0,
+            isLegacy: false,
+            activeScheduleKey: activeScheduleKey(tenantId, round.$id, 'scheduled', interviewDocId),
+            version: 1,
             notes: data.notes || '',
             interviewerName: data.interviewerName || '',
             ...(data.interviewerEmail ? { interviewerEmail: data.interviewerEmail } : {}),
@@ -157,6 +214,42 @@ export class InterviewService {
             interviewDocId,
             interviewData,
         );
+
+        await interviewParticipantService.ensureCandidate(interview as AppwriteDoc, 'Candidate').catch(() => undefined);
+        if (data.interviewerName || data.interviewerEmail) {
+            await interviewParticipantService.create({
+                tenantId,
+                pipelineId: pipeline.$id,
+                roundId: round.$id,
+                interviewId: interview.$id,
+                applicationId: data.applicationId,
+                driveId: application.driveId,
+                companyId: driveCompanyId,
+                externalEmail: data.interviewerEmail,
+                displayName: data.interviewerName || data.interviewerEmail || 'Interviewer',
+                role: 'interviewer',
+                isRequired: true,
+                isEvaluator: true,
+                feedbackRequired: env.INTERVIEW_FEEDBACK_REQUIRED,
+            }).catch(() => undefined);
+        }
+        await interviewRoundService.markScheduled(tenantId, round.$id, {
+            interviewId: interview.$id,
+            scheduledAt: data.scheduledAt,
+            durationMinutes: data.durationMinutes ?? 60,
+            timezone: data.timezone || DEFAULT_TIMEZONE,
+            format: resolvedFormat,
+            scorecardTemplateId: data.scorecardTemplateId,
+            requiredFeedbackCount: env.INTERVIEW_FEEDBACK_REQUIRED && (data.interviewerName || data.interviewerEmail) ? 1 : 0,
+        }).catch(() => undefined);
+        await interviewSessionLogService.append({
+            tenantId,
+            pipelineId: pipeline.$id,
+            roundId: round.$id,
+            interviewId: interview.$id,
+            roomId: (interview as AppwriteDoc).roomId || interview.$id,
+            eventType: 'interview_scheduled',
+        }).catch(() => undefined);
 
         // Update application stage to interview_scheduled if not already
         if (application.stage !== 'interview_scheduled') {
@@ -193,6 +286,11 @@ export class InterviewService {
         if (filters.studentId) queries.push(Query.equal('studentId', filters.studentId));
         if (filters.companyId) queries.push(Query.equal('companyId', filters.companyId));
         if (filters.status) queries.push(Query.equal('status', filters.status));
+        if ((filters as any).pipelineId) queries.push(Query.equal('pipelineId', (filters as any).pipelineId));
+        if ((filters as any).roundId) queries.push(Query.equal('roundId', (filters as any).roundId));
+        if ((filters as any).feedbackStatus) queries.push(Query.equal('feedbackStatus', (filters as any).feedbackStatus));
+        if ((filters as any).from) queries.push(Query.greaterThanEqual('scheduledAt', (filters as any).from));
+        if ((filters as any).to) queries.push(Query.lessThanEqual('scheduledAt', (filters as any).to));
         if (filters.upcomingOnly) {
             queries.push(Query.greaterThanEqual('scheduledAt', new Date().toISOString()));
         }
@@ -319,7 +417,15 @@ export class InterviewService {
             this.databaseId,
             this.collectionId,
             interviewId,
-            { status: 'cancelled', endedAt: new Date().toISOString() },
+            {
+                status: 'cancelled',
+                endedAt: new Date().toISOString(),
+                cancelledBy: requesterId,
+                cancelledAt: new Date().toISOString(),
+                activeScheduleKey: interview.roundId
+                    ? activeScheduleKey(tenantId, String(interview.roundId), 'cancelled', interviewId)
+                    : `inactive:${interviewId}`,
+            },
         );
 
         return updated;
@@ -419,9 +525,14 @@ export class InterviewService {
      */
     async joinVideoSession(interviewId: string, tenantId: string, userId: string, userName: string, userRole: string, companyId?: string): Promise<{
         interview: Record<string, unknown>;
+        participant?: Record<string, unknown>;
+        participants?: Record<string, unknown>[];
         agoraToken: string | null;
         agoraAppId: string;
+        agoraUid?: number;
         channelName: string;
+        ablyChannelName?: string;
+        roomRole?: string;
         sessionStatus: string;
         sessionWindow: InterviewSessionWindow;
     }> {
@@ -456,12 +567,64 @@ export class InterviewService {
         // Use roomId as Agora channel name (unique per interview)
         const channelName = (interview.roomId as string) || interviewId;
         const agoraToken = generateAgoraToken(channelName);
+        let participant = await interviewParticipantService.findForUser(tenantId, interviewId, userId).catch(() => null);
+        if (!participant && userRole === 'student' && interview.studentId === userId) {
+            participant = await interviewParticipantService.ensureCandidate(interview as AppwriteDoc, userName).catch(() => null);
+        }
+        if (!participant && userRole !== 'student') {
+            participant = await interviewParticipantService.create({
+                tenantId,
+                pipelineId: interview.pipelineId,
+                roundId: interview.roundId,
+                interviewId,
+                applicationId: interview.applicationId,
+                driveId: interview.driveId,
+                companyId: interview.companyId,
+                userId,
+                displayName: userName,
+                role: userRole === 'company' ? 'interviewer' : 'observer',
+                isRequired: false,
+                isEvaluator: userRole === 'company',
+                feedbackRequired: false,
+            }).catch(() => null);
+        }
+        if (participant) {
+            participant = await interviewParticipantService.markJoined(tenantId, participant.$id).catch(() => participant);
+        }
+        const participants = await interviewParticipantService.listForInterview(tenantId, interviewId).catch(() => []);
+        if (interview.status === 'scheduled') {
+            await databases.updateDocument(this.databaseId, this.collectionId, interviewId, {
+                status: 'ongoing',
+                actualStartedAt: (interview.actualStartedAt as string) || new Date().toISOString(),
+                activeScheduleKey: interview.roundId ? activeScheduleKey(tenantId, String(interview.roundId), 'ongoing', interviewId) : interview.activeScheduleKey,
+                version: Number(interview.version || 1) + 1,
+            }).catch(() => undefined);
+            if (interview.roundId) {
+                await interviewRoundService.update(tenantId, String(interview.roundId), { status: 'active' }).catch(() => undefined);
+            }
+        }
+        await interviewSessionLogService.append({
+            tenantId,
+            pipelineId: String(interview.pipelineId || ''),
+            roundId: String(interview.roundId || ''),
+            interviewId,
+            roomId: channelName,
+            participantId: participant?.$id,
+            userId,
+            eventType: 'participant_joined',
+            payload: { role: participant?.role || userRole },
+        }).catch(() => undefined);
 
         return {
             interview,
+            participant: participant || undefined,
+            participants,
             agoraToken,
             agoraAppId: env.AGORA_APP_ID,
+            agoraUid: participant?.agoraUid,
             channelName,
+            ablyChannelName: `interview:${channelName}`,
+            roomRole: participant?.roomPermission || 'publisher',
             sessionStatus: sessionWindow.status,
             sessionWindow,
         };
@@ -563,10 +726,73 @@ export class InterviewService {
             {
                 status: 'completed',
                 endedAt: new Date().toISOString(),
+                actualEndedAt: new Date().toISOString(),
+                activeScheduleKey: interview.roundId
+                    ? activeScheduleKey(tenantId, String(interview.roundId), 'completed', interviewId)
+                    : `inactive:${interviewId}`,
             },
         );
+        if (interview.roundId) {
+            const round = await interviewRoundService.getById(tenantId, String(interview.roundId)).catch(() => null);
+            if (round) {
+                const needsFeedback = Number(round.requiredFeedbackCount || 0) > Number(round.submittedFeedbackCount || 0);
+                await interviewRoundService.update(tenantId, String(interview.roundId), {
+                    status: needsFeedback ? 'feedback_pending' : 'completed',
+                }).catch(() => undefined);
+            }
+        }
+        await interviewSessionLogService.append({
+            tenantId,
+            pipelineId: String(interview.pipelineId || ''),
+            roundId: String(interview.roundId || ''),
+            interviewId,
+            roomId: String(interview.roomId || interviewId),
+            eventType: 'session_ended',
+        }).catch(() => undefined);
 
         return updated as Record<string, unknown>;
+    }
+
+    async appendSessionEvents(interviewId: string, tenantId: string, userId: string, events: Array<{ eventType: string; eventAt?: string; payload?: unknown }>) {
+        const interview = await this.getInterview(interviewId, tenantId);
+        const writes = events.map((event, index) => interviewSessionLogService.append({
+            tenantId,
+            pipelineId: String(interview.pipelineId || ''),
+            roundId: String(interview.roundId || ''),
+            interviewId,
+            roomId: String(interview.roomId || interviewId),
+            userId,
+            eventType: event.eventType,
+            eventAt: event.eventAt,
+            source: 'client',
+            payload: event.payload,
+            sequenceNumber: index + 1,
+        }).catch(() => null));
+        await Promise.all(writes);
+        return { accepted: events.length };
+    }
+
+    async heartbeat(interviewId: string, tenantId: string, userId: string, metadata?: unknown) {
+        const participant = await interviewParticipantService.findForUser(tenantId, interviewId, userId);
+        if (!participant) throw new ForbiddenError('You are not a participant in this interview');
+        const updated = await interviewParticipantService.heartbeat(tenantId, participant.$id, metadata);
+        const interview = await this.getInterview(interviewId, tenantId);
+        await interviewSessionLogService.append({
+            tenantId,
+            pipelineId: String(interview.pipelineId || ''),
+            roundId: String(interview.roundId || ''),
+            interviewId,
+            roomId: String(interview.roomId || interviewId),
+            participantId: participant.$id,
+            userId,
+            eventType: 'participant_heartbeat',
+            source: 'client',
+        }).catch(() => undefined);
+        return updated;
+    }
+
+    async refreshToken(interviewId: string, tenantId: string, userId: string, userRole: string, companyId?: string) {
+        return this.joinVideoSession(interviewId, tenantId, userId, 'Participant', userRole, companyId);
     }
 }
 

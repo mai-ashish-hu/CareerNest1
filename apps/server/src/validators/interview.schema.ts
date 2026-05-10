@@ -7,17 +7,35 @@ export const createInterviewSchema = z.object({
     // interviewType: 'careernest' forces format=video_call and creates a built-in room.
     // 'external' keeps the original behaviour (any format, optional meetingLink).
     interviewType: z.enum(['careernest', 'external']).optional().default('external'),
-    format: z.enum(['video_call', 'in_person', 'phone']).optional().default('video_call'),
+    format: z.enum(['video_call', 'in_person', 'phone', 'assignment']).optional().default('video_call'),
     meetingLink: z.union([z.string().url('Must be a valid URL'), z.literal('')]).optional().default(''),
     interviewerName: z.string().max(255).optional().default(''),
     interviewerEmail: z.union([z.string().email('Must be a valid email'), z.literal('')]).optional().default(''),
     notes: z.string().max(2000).optional().default(''),
+    pipelineId: z.string().optional(),
+    roundId: z.string().optional(),
+    roundName: z.string().max(255).optional(),
+    roundSequence: z.number().int().min(1).optional(),
+    timezone: z.string().max(64).optional().default('Asia/Kolkata'),
+    groupId: z.string().optional(),
+    groupMemberId: z.string().optional(),
+    sessionMode: z.enum(['single_candidate', 'group_discussion', 'assessment_center', 'panel_only']).optional().default('single_candidate'),
+    participants: z.array(z.object({
+        userId: z.string().optional(),
+        externalEmail: z.string().email().optional(),
+        displayName: z.string().min(1).max(255),
+        role: z.enum(['interviewer', 'observer', 'coordinator']).default('interviewer'),
+        isRequired: z.boolean().default(true),
+        isEvaluator: z.boolean().default(true),
+        feedbackRequired: z.boolean().default(true),
+    })).optional(),
+    scorecardTemplateId: z.string().optional(),
 });
 
 export const updateInterviewSchema = z.object({
     scheduledAt: z.string().datetime({ offset: true }).optional(),
     durationMinutes: z.number().int().min(15).max(480).optional(),
-    format: z.enum(['video_call', 'in_person', 'phone']).optional(),
+    format: z.enum(['video_call', 'in_person', 'phone', 'assignment']).optional(),
     meetingLink: z.union([z.string().url('Must be a valid URL'), z.literal('')]).optional(),
     interviewerName: z.string().max(255).optional(),
     interviewerEmail: z.union([z.string().email('Must be a valid email'), z.literal('')]).optional(),
@@ -25,6 +43,19 @@ export const updateInterviewSchema = z.object({
     status: z.enum(['scheduled', 'ongoing', 'completed', 'cancelled']).optional(),
     feedback: z.string().max(3000).optional(),
     result: z.enum(['pending', 'pass', 'fail']).optional(),
+});
+
+export const sessionEventsSchema = z.object({
+    events: z.array(z.object({
+        eventType: z.string().min(1).max(128),
+        eventAt: z.string().datetime({ offset: true }).optional(),
+        payload: z.record(z.string(), z.unknown()).optional(),
+    })).min(1).max(50),
+});
+
+export const heartbeatSchema = z.object({
+    participantId: z.string().optional(),
+    mediaState: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const executeCodeSchema = z.object({

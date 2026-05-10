@@ -135,6 +135,14 @@ export const api = {
         cancel: (token: string, id: string) => apiFetch(`/interviews/${id}`, { method: 'DELETE', token }),
         getRoomDetails: (token: string, roomId: string) => apiFetch(`/interviews/room/${roomId}`, { token }),
         join: (token: string, id: string) => apiFetch(`/interviews/${id}/join`, { method: 'POST', body: JSON.stringify({}), token }),
+        heartbeat: (token: string, id: string, data: unknown = {}) =>
+            apiFetch(`/interviews/${id}/heartbeat`, { method: 'POST', body: JSON.stringify(data), token }),
+        appendSessionEvents: (token: string, id: string, events: unknown[]) =>
+            apiFetch(`/interviews/${id}/session-events`, { method: 'POST', body: JSON.stringify({ events }), token }),
+        refreshToken: (token: string, id: string) =>
+            apiFetch(`/interviews/${id}/token/refresh`, { method: 'POST', body: JSON.stringify({}), token }),
+        backfill: (token: string, dryRun = true) =>
+            apiFetch(`/interviews/backfill?dryRun=${dryRun ? 'true' : 'false'}`, { method: 'POST', body: JSON.stringify({}), token }),
         extend: (token: string, id: string, addedMinutes: 30 | 45 | 60) =>
             apiFetch(`/interviews/${id}/extend`, { method: 'POST', body: JSON.stringify({ addedMinutes }), token }),
         executeCode: (token: string, data: { language: string; code: string; stdin?: string; input?: string }) =>
@@ -143,6 +151,60 @@ export const api = {
     interviewSignal: {
         getAblyToken: (token: string, roomId: string) =>
             apiFetch(`/interview-signal/rooms/${roomId}/ably-token`, { token }),
+    },
+    interviewPipelines: {
+        list: (token: string, params?: string) => apiFetch(`/interview-pipelines${params ? `?${params}` : ''}`, { token }),
+        getById: (token: string, id: string) => apiFetch(`/interview-pipelines/${id}`, { token }),
+        create: (token: string, data: unknown) => apiFetch('/interview-pipelines', { method: 'POST', body: JSON.stringify(data), token }),
+        activate: (token: string, id: string) => apiFetch(`/interview-pipelines/${id}/activate`, { method: 'POST', body: JSON.stringify({}), token }),
+        decision: (token: string, id: string, data: unknown) => apiFetch(`/interview-pipelines/${id}/decision`, { method: 'POST', body: JSON.stringify(data), token }),
+        cancel: (token: string, id: string, data: unknown) => apiFetch(`/interview-pipelines/${id}/cancel`, { method: 'POST', body: JSON.stringify(data), token }),
+        timeline: (token: string, id: string) => apiFetch(`/interview-pipelines/${id}/timeline`, { token }),
+        addRound: (token: string, id: string, data: unknown) => apiFetch(`/interview-pipelines/${id}/rounds`, { method: 'POST', body: JSON.stringify(data), token }),
+    },
+    interviewRounds: {
+        update: (token: string, id: string, data: unknown) => apiFetch(`/interview-rounds/${id}`, { method: 'PATCH', body: JSON.stringify(data), token }),
+        schedule: (token: string, id: string, data: unknown) => apiFetch(`/interview-rounds/${id}/schedule`, { method: 'POST', body: JSON.stringify(data), token }),
+        reschedule: (token: string, id: string, data: unknown) => apiFetch(`/interview-rounds/${id}/reschedule`, { method: 'POST', body: JSON.stringify(data), token }),
+        cancel: (token: string, id: string, data: unknown) => apiFetch(`/interview-rounds/${id}/cancel`, { method: 'POST', body: JSON.stringify(data), token }),
+        complete: (token: string, id: string, data: unknown) => apiFetch(`/interview-rounds/${id}/complete`, { method: 'POST', body: JSON.stringify(data), token }),
+        advance: (token: string, id: string, data: unknown) => apiFetch(`/interview-rounds/${id}/advance`, { method: 'POST', body: JSON.stringify(data), token }),
+        markNoShow: (token: string, id: string, data: unknown = {}) => apiFetch(`/interview-rounds/${id}/no-show`, { method: 'POST', body: JSON.stringify(data), token }),
+        feedback: (token: string, id: string) => apiFetch(`/interview-rounds/${id}/feedback`, { token }),
+        saveFeedback: (token: string, id: string, data: unknown) => apiFetch(`/interview-rounds/${id}/feedback`, { method: 'POST', body: JSON.stringify(data), token }),
+    },
+    interviewFeedback: {
+        due: (token: string) => apiFetch('/interview-feedback/due', { token }),
+        submit: (token: string, id: string) => apiFetch(`/interview-feedback/${id}/submit`, { method: 'POST', body: JSON.stringify({}), token }),
+        reopen: (token: string, id: string) => apiFetch(`/interview-feedback/${id}/reopen`, { method: 'POST', body: JSON.stringify({}), token }),
+    },
+    interviewGroups: {
+        list: (token: string, params?: string) => apiFetch(`/interview-groups${params ? `?${params}` : ''}`, { token }),
+        getById: (token: string, id: string) => apiFetch(`/interview-groups/${id}`, { token }),
+        create: (token: string, data: unknown) => apiFetch('/interview-groups', { method: 'POST', body: JSON.stringify(data), token }),
+        complete: (token: string, id: string) => apiFetch(`/interview-groups/${id}/complete`, { method: 'POST', body: JSON.stringify({}), token }),
+    },
+    interviewAvailability: {
+        list: (token: string, params?: string) => apiFetch(`/interview-availability${params ? `?${params}` : ''}`, { token }),
+        create: (token: string, data: unknown) => apiFetch('/interview-availability', { method: 'POST', body: JSON.stringify(data), token }),
+        disable: (token: string, id: string) => apiFetch(`/interview-availability/${id}`, { method: 'DELETE', token }),
+    },
+    interviewScheduling: {
+        slots: (token: string, data: unknown) => apiFetch('/interview-scheduling/slots', { method: 'POST', body: JSON.stringify(data), token }),
+        assign: (token: string, data: unknown) => apiFetch('/interview-scheduling/assign', { method: 'POST', body: JSON.stringify(data), token }),
+        batch: (token: string, id: string) => apiFetch(`/interview-scheduling/batches/${id}`, { token }),
+    },
+    interviewAnalytics: {
+        funnel: (token: string, params?: string) => apiFetch(`/interview-analytics/funnel${params ? `?${params}` : ''}`, { token }),
+        rounds: (token: string, params?: string) => apiFetch(`/interview-analytics/rounds${params ? `?${params}` : ''}`, { token }),
+        interviewers: (token: string, params?: string) => apiFetch(`/interview-analytics/interviewers${params ? `?${params}` : ''}`, { token }),
+        timeToHire: (token: string, params?: string) => apiFetch(`/interview-analytics/time-to-hire${params ? `?${params}` : ''}`, { token }),
+    },
+    interviewer: {
+        interviews: (token: string) => apiFetch('/interviewer/interviews', { token }),
+        prep: (token: string, id: string) => apiFetch(`/interviewer/interviews/${id}/prep`, { token }),
+        feedbackDue: (token: string) => apiFetch('/interviewer/feedback-due', { token }),
+        liveScore: (token: string, id: string, data: unknown) => apiFetch(`/interviewer/interviews/${id}/live-score`, { method: 'POST', body: JSON.stringify(data), token }),
     },
     announcements: {
         list: (token: string, params?: string) => apiFetch(`/announcements${params ? `?${params}` : ''}`, { token }),

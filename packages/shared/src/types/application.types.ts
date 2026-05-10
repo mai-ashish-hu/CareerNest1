@@ -122,43 +122,6 @@ export interface ContentLink {
     url: string;
 }
 
-export type InterviewFormat = 'video_call' | 'in_person' | 'phone';
-export type InterviewStatus = 'scheduled' | 'ongoing' | 'completed' | 'cancelled';
-export type InterviewResult = 'pending' | 'pass' | 'fail';
-
-export interface Interview {
-    $id: string;
-    tenantId: string;
-    applicationId: string;
-    driveId: string;
-    studentId: string;
-    companyId: string;
-    scheduledAt: string;
-    durationMinutes: number;
-    format: InterviewFormat;
-    roomId?: string;
-    meetingLink?: string;
-    interviewerName?: string;
-    interviewerEmail?: string;
-    notes?: string;
-    status: InterviewStatus;
-    feedback?: string;
-    result: InterviewResult;
-    $createdAt: string;
-    $updatedAt: string;
-}
-
-export interface CreateInterviewInput {
-    applicationId: string;
-    scheduledAt: string;
-    durationMinutes?: number;
-    format: InterviewFormat;
-    meetingLink?: string;
-    interviewerName?: string;
-    interviewerEmail?: string;
-    notes?: string;
-}
-
 export interface Announcement {
     $id: string;
     tenantId: string;
